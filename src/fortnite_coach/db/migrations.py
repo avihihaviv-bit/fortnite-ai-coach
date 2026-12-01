@@ -53,6 +53,16 @@ def _v6_report_stats(conn: Connection) -> None:
         conn.execute(text("ALTER TABLE reports ADD COLUMN stats JSON"))
 
 
+def _v7_usage_provider(conn: Connection) -> None:
+    cols = _columns(conn, "api_usage")
+    if "provider" not in cols:
+        conn.execute(text("ALTER TABLE api_usage ADD COLUMN provider VARCHAR(32) DEFAULT 'gemini'"))
+    if "key_id" not in cols:
+        conn.execute(text("ALTER TABLE api_usage ADD COLUMN key_id VARCHAR(48) DEFAULT ''"))
+    if "latency_ms" not in cols:
+        conn.execute(text("ALTER TABLE api_usage ADD COLUMN latency_ms INTEGER"))
+
+
 MIGRATIONS: list[tuple[int, Callable[[Connection], None]]] = [
     (1, _v1_initial),
     (2, _v2_knowledge_keys),
@@ -60,6 +70,7 @@ MIGRATIONS: list[tuple[int, Callable[[Connection], None]]] = [
     (4, _v4_exercise_template),
     (5, _v5_mistake_search_query),
     (6, _v6_report_stats),
+    (7, _v7_usage_provider),
 ]
 
 LATEST_VERSION = MIGRATIONS[-1][0]

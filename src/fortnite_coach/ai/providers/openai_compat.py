@@ -251,6 +251,18 @@ class OpenRouterProvider(OpenAICompatProvider):
         if cat:
             self.catalog, self.catalog_at = cat, time.time()
 
+    def ensure_catalog(self) -> None:
+        """Read the public free-model list at most every 6 hours; on failure keep the built-in choices."""
+        if self.catalog and time.time() - self.catalog_at < 6 * 3600:
+            return
+        if time.time() - getattr(self, "_catalog_tried", 0) < 600:
+            return
+        self._catalog_tried = time.time()
+        try:
+            self.load_catalog(timeout_s=10)
+        except Exception:
+            pass
+
     def capabilities(self, model: str) -> set[str]:
         info = self.catalog.get(model)
         if info is None:

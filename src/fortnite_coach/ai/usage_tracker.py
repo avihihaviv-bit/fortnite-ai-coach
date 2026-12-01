@@ -15,10 +15,12 @@ COUNTED_KINDS = ("analysis", "upload", "knowledge", "coach")
 
 
 def record(db: Database, *, model: str, kind: str, success: bool, prompt_tokens: int | None = None,
-           output_tokens: int | None = None, error_code: str | None = None, cache_hit: bool = False) -> None:
+           output_tokens: int | None = None, error_code: str | None = None, cache_hit: bool = False,
+           provider: str = "gemini", key_id: str = "", latency_ms: int | None = None) -> None:
     with db.session() as s:
         s.add(ApiUsage(model=model, kind=kind, success=success, request_tokens=prompt_tokens,
-                       response_tokens=output_tokens, error_code=error_code, cache_hit=cache_hit))
+                       response_tokens=output_tokens, error_code=error_code, cache_hit=cache_hit,
+                       provider=provider, key_id=key_id, latency_ms=latency_ms))
 
 
 def _today_start() -> datetime:
