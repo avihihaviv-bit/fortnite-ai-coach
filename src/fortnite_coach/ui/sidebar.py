@@ -15,7 +15,7 @@ NAV_SECTIONS: list[tuple[str, list[str]]] = [
     ("nav.section.analyze", ["gameplay", "training_sessions", "clips"]),
     ("nav.section.skills", ["building", "editing", "piece_control", "aim", "movement", "mechanics", "game_sense"]),
     ("nav.section.improve", ["coach", "training_plan", "progress", "history"]),
-    ("nav.section.app", ["help", "settings"]),
+    ("nav.section.app", ["help", "providers", "settings"]),
 ]
 NAV_KEYS: list[str] = [k for _, keys in NAV_SECTIONS for k in keys]
 
@@ -76,8 +76,14 @@ class Sidebar(QFrame):
         elif live:
             self.rec_pill.set_state("ok", "LIVE COACH", tr("live.on"))
 
-    def set_gemini_status(self, status: GeminiStatus) -> None:
+    def set_gemini_status(self, status: GeminiStatus, backups: list[str] | None = None) -> None:
         self._gemini = status
+        self._backups = backups or []
+        if status is not GeminiStatus.CONNECTED and self._backups:
+            # Gemini is not ready, but another provider can answer
+            self.status.set_state("ok", tr("providers.sidebar_ready", names=", ".join(self._backups)),
+                                  tr("gemini.status_tip"))
+            return
         self.status.set_state(status.pill_state, tr(status.i18n_key), tr("gemini.status_tip"))
 
     def retranslate(self) -> None:
@@ -90,4 +96,4 @@ class Sidebar(QFrame):
             btn.setProperty("rtl", "true" if rtl else "false")
             btn.style().unpolish(btn)
             btn.style().polish(btn)
-        self.set_gemini_status(self._gemini)
+        self.set_gemini_status(self._gemini, getattr(self, '_backups', []))

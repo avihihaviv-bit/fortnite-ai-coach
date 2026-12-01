@@ -18,6 +18,7 @@ from fortnite_coach.ui.pages.analysis_page import AnalysisPage
 from fortnite_coach.ui.pages.base import BasePage
 from fortnite_coach.ui.pages.clips_page import ClipsPage
 from fortnite_coach.ui.pages.coach_page import CoachPage
+from fortnite_coach.ui.pages.providers_page import ProvidersPage
 from fortnite_coach.ui.pages.dashboard import DashboardPage
 from fortnite_coach.ui.pages.profile_page import ProfilePage
 from fortnite_coach.ui.pages.settings_page import SettingsPage
@@ -99,6 +100,7 @@ class MainWindow(QMainWindow):
             "progress": ProgressPage(self.ctx),
             "history": HistoryPage(self.ctx),
             "help": HelpPage(self.ctx),
+            "providers": ProvidersPage(self.ctx),
             "settings": self.settings_page,
         }
         assert list(self.pages) == NAV_KEYS, "page order must match the sidebar"
@@ -524,7 +526,9 @@ class MainWindow(QMainWindow):
         self.sidebar.set_current(key)
 
     def set_gemini_status(self, status: GeminiStatus) -> None:
-        self.sidebar.set_gemini_status(status)
+        backups = [self.providers[p].label for p in ("openrouter", "groq")
+                   if p not in self.settings.ai.disabled and self.provider_keys.refs(p)] if hasattr(self, "providers") else []
+        self.sidebar.set_gemini_status(status, backups)
         self.settings_page.set_gemini_status(status)
 
     def retranslate(self) -> None:

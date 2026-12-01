@@ -131,3 +131,28 @@ def test_everything_down_reports_clearly(make, qtbot, sample_video):
     page = analyze(w, qtbot, sample_video)
     assert page.job_error == "providers.err_all_auth"
     assert len(servers.chats) == 1                                     # an invalid key is not hammered
+
+
+def test_providers_screen(make, qtbot):
+    servers = Servers({"groq": [(200, "OK")]})
+    w, client = make([], servers, {})
+    w.navigate("providers")
+    page = w.pages["providers"]
+    page.render()
+    groq = page.rows["groq"]
+    assert "No key" in groq.pill.text()
+    secret = "gsk_" + "Z" * 40
+    groq.key_edit.setText(secret)
+    groq.add_btn.click()
+    assert groq.key_edit.text() == "" and secret not in page.grab().toImage().text("") and "Key saved" in groq.feedback.text()
+    assert secret not in w.settings.model_dump_json()
+    groq.test_btn.click()
+    qtbot.waitUntil(lambda: not page.testing, timeout=10000)
+    assert "Works:" in groq.feedback.text()
+    assert "connection_test · groq" in page.log.text()
+    # move Groq to the top = primary
+    while w.router.order()[0] != "groq":
+        page.move("groq", -1)
+    assert w.settings.ai.order[0] == "groq" and page.rows["groq"].name.text().startswith("1.")
+    groq.enabled.setChecked(False)
+    assert "groq" in w.settings.ai.disabled and "groq" not in w.router.order()

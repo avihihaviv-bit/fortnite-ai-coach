@@ -2,4 +2,4 @@
 
 APP_NAME = "Fortnite AI Coach"
 APP_ID = "FortniteAICoach"
-__version__ = "1.7.2"
+__version__ = "1.8.0"

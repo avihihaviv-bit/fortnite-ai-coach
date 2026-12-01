@@ -91,9 +91,9 @@ class GeminiProvider(Provider):
     def generate(self, req: AIRequest, api_key: str, model: str, timeout_s: float) -> AIResponse:
         start = time.monotonic()
         contents, config = self._build(req, model)
+        client = self._client(api_key, timeout_s)  # keep a reference: the SDK closes a client when it is freed
         try:
-            resp = self._client(api_key, timeout_s).models.generate_content(model=model, contents=contents,
-                                                                             config=config)
+            resp = client.models.generate_content(model=model, contents=contents, config=config)
         except ProviderError:
             raise
         except Exception as e:
@@ -124,9 +124,10 @@ class GeminiProvider(Provider):
             raise to_provider_error(e) from e
 
     def list_models(self, api_key: str, timeout_s: float = 20) -> list[str]:
+        client = self._client(api_key, timeout_s)
         try:
             out = []
-            for m in self._client(api_key, timeout_s).models.list():
+            for m in client.models.list():
                 name = (getattr(m, "name", "") or "").removeprefix("models/")
                 actions = getattr(m, "supported_actions", None)
                 if actions is None or "generateContent" in actions:

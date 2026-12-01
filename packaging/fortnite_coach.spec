@@ -17,7 +17,7 @@ for pattern in DATA_PATTERNS:
         datas.append((str(f), str(Path("fortnite_coach") / f.parent.relative_to(PKG))))
 
 # User-facing documents opened from Settings -> About (privacy, Live Coach study, install, setup).
-for doc in ("PRIVACY.md", "LIVE_COACH.md", "INSTALL.md", "SETUP_GEMINI.md", "RECORDING.md"):
+for doc in ("PRIVACY.md", "LIVE_COACH.md", "INSTALL.md", "SETUP_GEMINI.md", "RECORDING.md", "AI_PROVIDERS.md"):
     if (ROOT / "docs" / doc).is_file():
         datas.append((str(ROOT / "docs" / doc), "docs"))
 

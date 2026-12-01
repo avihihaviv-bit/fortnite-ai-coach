@@ -329,3 +329,28 @@ def test_keys_live_only_in_credential_store(tmp_path, memory_keyring):
     assert monkey_key not in dumped and ref.key_id in dumped    # only the label is in the settings
     keys.remove(ref)
     assert keys.refs("groq") == [] and keyring.get_password("FortniteAICoach", f"groq:{ref.key_id}") is None
+
+
+def test_gemini_provider_keeps_its_client_alive_during_the_call():
+    """Regression (found against the real API): the SDK closes a client when it is freed; the provider must
+    hold it for the whole call or every request fails with 'client has been closed'."""
+    import gc
+    import weakref
+    from types import SimpleNamespace
+
+    from fortnite_coach.ai.providers.gemini import GeminiProvider
+
+    class Client:
+        def __init__(self):
+            me = weakref.ref(self)
+
+            def gen(model, contents, config):
+                gc.collect()
+                if me() is None:
+                    raise RuntimeError("Cannot send a request, as the client has been closed.")
+                return SimpleNamespace(text="TEST DATA ok", usage_metadata=None)
+
+            self.models = SimpleNamespace(generate_content=gen, list=lambda: [])
+
+    g = GeminiProvider(lambda: AppSettings(), client_factory=lambda k, t: Client())
+    assert g.generate(req(), "k", "gemini-2.5-flash", 5).text == "TEST DATA ok"
