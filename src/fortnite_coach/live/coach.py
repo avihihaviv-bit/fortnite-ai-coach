@@ -24,7 +24,7 @@ from fortnite_coach.workers.task import run_task
 log = logging.getLogger(__name__)
 
 # errors after which more requests cannot succeed today / without user action
-FATAL_KEYS = {"gemini.err_key", "gemini.err_no_free_quota", "gemini.err_quota_daily", "gemini.err_region",
+FATAL_KEYS = {"providers.err_none_available", "providers.err_all_auth", "providers.err_all_limited","gemini.err_key", "gemini.err_no_free_quota", "gemini.err_quota_daily", "gemini.err_region",
               "gemini.err_model", "gemini.err_permission", "gemini.err_no_key"}
 
 SYSTEM = {
@@ -76,12 +76,12 @@ class LiveCoach(QObject):
     state_changed = Signal(bool)
     stopped_with_error = Signal(str)  # i18n key
 
-    def __init__(self, settings_provider, service_factory, db, *, gemini_ready=lambda: True,
+    def __init__(self, settings_provider, router, db, *, ai_ready=lambda: True,
                  source_override: str | None = None, work_root: Path | None = None):
         super().__init__()
         self._settings = settings_provider
-        self._service_factory = service_factory
-        self._gemini_ready = gemini_ready
+        self.router = router            # ai.router.Router: Gemini -> OpenRouter -> Groq (player's order)
+        self._ai_ready = ai_ready
         self.db = db
         self._source_override = source_override  # "test" in automated tests only
         self._work_root = work_root
@@ -101,12 +101,6 @@ class LiveCoach(QObject):
         self._watch.setInterval(2000)
         self._watch.timeout.connect(lambda: self.capture.ensure_running() if self.capture else None)
 
-    def pick_model(self) -> str:
-        from fortnite_coach.ai.gemini_config import live_model
-
-        s = self._settings()
-        return live_model(s.gemini.available_models, s.gemini.model, s.live.model)
-
     @property
     def active(self) -> bool:
         return self.capture is not None
@@ -115,7 +109,7 @@ class LiveCoach(QObject):
         s = self._settings()
         if not s.live.acknowledged:
             return "live.need_ack"
-        if not self._gemini_ready():
+        if not self._ai_ready():
             return "live.need_gemini"
         if usage_tracker.live_requests_today(self.db) >= s.live.max_tips_per_day:
             return "live.err_daily_limit"
@@ -136,9 +130,7 @@ class LiveCoach(QObject):
             self.capture = FrameCapture(ffmpeg, folder, source=self._source_override or "ddagrab",
                                         monitor_index=s.recording.monitor_index)
             self.capture.start()
-            self.model = self.pick_model()
-            self._service = self._service_factory(self.model)
-        except Exception as e:  # ffmpeg missing, no key...
+        except Exception as e:  # ffmpeg missing...
             log.warning("Live coach could not start: %s", e)
             self._cleanup()
             key = getattr(e, "i18n_key", "live.err_start")
@@ -211,15 +203,17 @@ class LiveCoach(QObject):
             prompt += "\n" + NOTES[lang] + " " + s.player_struggles.strip()[:300]
         if self.recent_tips:
             prompt += "\n" + AVOID[lang] + " " + " | ".join(self.recent_tips)
-        service, model = self._service, self.model
-        self.busy = True
-        run_task(lambda: service.live_tip(frames, SYSTEM[lang], prompt),
-                 lambda res: self._done(res, model), lambda err: self._failed(err, model))
+        from fortnite_coach.ai.providers.base import FAST, AIRequest, Media
 
-    def _done(self, res, model: str) -> None:
+        req = AIRequest(task="live", system=SYSTEM[lang], prompt=prompt, tier=FAST, max_tokens=200,
+                        media=[Media("image", f, "image/jpeg") for f in frames])
+        router = self.router
+        self.busy = True
+        run_task(lambda: router.run(req, timeout_s=25, deadline_s=60), self._done, self._failed)
+
+    def _done(self, res) -> None:
         self.busy = False
-        usage_tracker.record(self.db, model=model, kind="live", success=True, prompt_tokens=res.prompt_tokens,
-                             output_tokens=res.output_tokens)
+        self.model = f"{res.provider}:{res.model}"
         self._fails = 0
         text = clean_tip(res.text)
         if text and self.active:
@@ -227,19 +221,10 @@ class LiveCoach(QObject):
             self.recent_tips = [*self.recent_tips, text][-3:]
             self.tip.emit(text)
 
-    def _failed(self, err: Exception, model: str) -> None:
+    def _failed(self, err: Exception) -> None:
         self.busy = False
         key = getattr(err, "i18n_key", None) or classify(err).i18n_key
-        usage_tracker.record(self.db, model=model, kind="live", success=False, error_code=key)
-        log.warning("Live tip failed: %s", key)
-        main = self._settings().gemini.model
-        if key in ("gemini.err_model", "gemini.err_no_free_quota", "gemini.err_quota_daily") and self.model != main \
-                and self.active:
-            # the separate Live model is not usable / used up: continue with the tested main model
-            log.warning("Live model %s failed (%s); switching to %s", self.model, key, main)
-            self.model = main
-            self._service = self._service_factory(main)
-            return
+        log.warning("Live tip failed: %s", key)   # each provider attempt is logged + counted by the router
         if key in FATAL_KEYS:
             self._fail(key)
             return

@@ -33,7 +33,7 @@ class MainWindow(QMainWindow):
     TEST_GIVE_UP_MS = 100_000
 
     def __init__(self, db: Database, paths: AppPaths, *, key_store: KeyStore | None = None,
-                 recording_source: str | None = None, client_factory=None) -> None:
+                 recording_source: str | None = None, client_factory=None, ai_transport=None) -> None:
         from fortnite_coach.live.coach import LiveCoach
         from fortnite_coach.ui.overlay import TipOverlay
 
@@ -44,8 +44,17 @@ class MainWindow(QMainWindow):
         self.key_store = key_store or KeyStore()
         self.recording = RecordingController(paths.logs_dir, lambda: self.settings, source_override=recording_source)
         self.client_factory = client_factory
-        self.live = LiveCoach(lambda: self.settings, self.make_gemini_service, db,
-                              gemini_ready=lambda: self.gemini_status() is GeminiStatus.CONNECTED,
+        from fortnite_coach.ai.provider_keys import ProviderKeys
+        from fortnite_coach.ai.providers.gemini import GeminiProvider
+        from fortnite_coach.ai.providers.openai_compat import GroqProvider, OpenRouterProvider
+        from fortnite_coach.ai.router import Router
+
+        self.provider_keys = ProviderKeys(lambda: self.settings, self._save_settings, legacy=self.key_store)
+        http = {"transport": ai_transport} if ai_transport is not None else {}
+        self.providers = {"gemini": GeminiProvider(lambda: self.settings, client_factory),
+                          "openrouter": OpenRouterProvider(**http), "groq": GroqProvider(**http)}
+        self.router = Router(db, lambda: self.settings, self.provider_keys, self.providers)
+        self.live = LiveCoach(lambda: self.settings, self.router, db, ai_ready=self.ai_ready,
                               source_override=recording_source)
         self.overlay = TipOverlay()
         self.live.tip.connect(self._show_tip)
@@ -58,6 +67,7 @@ class MainWindow(QMainWindow):
             recording=self.recording, key_store=self.key_store, gemini_status=self.gemini_status,
             gemini_service=self.make_gemini_service, open_report=self.open_report, data_changed=self.refresh_data,
             live=self.live, start_session=self.start_session, stop_session=self.stop_session,
+            router=self.router, ai_ready=self.ai_ready,
             preview_tip=self._show_tip,
         )
         self.hotkeys = HotkeyManager(QApplication.instance(), lambda: int(self.winId()))
@@ -165,6 +175,12 @@ class MainWindow(QMainWindow):
     # ---- gemini / recording ------------------------------------------------
     def gemini_status(self) -> GeminiStatus:
         return current_status(self.key_store.has_key(), self.settings.gemini.last_test_ok)
+
+    def ai_ready(self) -> bool:
+        """Some AI provider can answer: Gemini connected, or another provider with a key."""
+        if self.gemini_status() is GeminiStatus.CONNECTED and "gemini" not in self.settings.ai.disabled:
+            return True
+        return any(self.provider_keys.refs(p) for p in ("openrouter", "groq") if p not in self.settings.ai.disabled)
 
     def make_gemini_service(self, model: str | None = None):
         from fortnite_coach.ai.gemini_service import GeminiService

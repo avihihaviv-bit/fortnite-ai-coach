@@ -80,6 +80,7 @@ class AnalysisOutcome:
     levels_gained: int = 0
     errors: list[str] = field(default_factory=list)
     reused_report: bool = False
+    fallback_segments: int = 0   # parts analyzed by a backup provider (Gemini could not)
 
 
 def _cache_key(req: AnalysisRequest, seg: Segment, model: str) -> str:
@@ -116,9 +117,52 @@ def _upload(db: Database, service: GeminiService, proxy: Path, key: str, cancel)
     return f
 
 
+# Gemini errors after which a video part is sent to the next provider (when the player has one)
+FALLBACK_KEYS = {"gemini.err_quota_daily", "gemini.err_no_free_quota", "gemini.err_rate_limit", "gemini.err_server",
+                 "gemini.err_model", "gemini.err_network", "gemini.err_key", "gemini.err_region",
+                 "gemini.not_configured", "gemini.err_processing", "gemini.err_unknown"}
+
+FRAMES_NOTE = ("IMPORTANT: you are given {n} STILL FRAMES (not a video) taken from {start} to {end}, each labelled "
+               "with its time. Judge only what the frames show; timestamps are approximate (use the nearest frame). "
+               "There is no audio and motion between frames is unknown: set every stats count to null.")
+
+
+def _fallback_segment(router, ffmpeg: str, proxy: Path, seg: Segment, system: str, prompt: str,
+                      cancel: threading.Event) -> tuple[str, str, str]:
+    """One video part on the next provider: real video (e.g. OpenRouter's free video models) if possible,
+    otherwise still frames for an image model (e.g. Groq). Returns (json text, "provider:model", mode)."""
+    from fortnite_coach.ai.providers.base import COMPLEX, AIRequest, Media
+    from fortnite_coach.ai.router import RouterError
+    from fortnite_coach.video.fallback_media import fmt, segment_clip, segment_frames
+
+    length = seg.end_s - seg.start_s
+    clip = segment_clip(ffmpeg, proxy, seg.start_s, length)
+    if cancel.is_set():
+        raise OperationCancelledError()
+    if clip is not None:
+        req = AIRequest(task="analysis", system=system, prompt=prompt, tier=COMPLEX, temperature=0.2,
+                        media=[Media("video", clip, "video/mp4")], json_schema=SegmentResult)
+        try:
+            r = router.run(req, timeout_s=240, deadline_s=420, exclude={"gemini"})
+            return r.text, f"{r.provider}:{r.model}", "video"
+        except RouterError as e:
+            if e.i18n_key != "providers.err_none_available" and not e.attempts:
+                raise
+            log.info("No backup provider could take the video part (%s); trying still frames", e.i18n_key)
+    frames = segment_frames(ffmpeg, proxy, seg.start_s, length, count=10)
+    if cancel.is_set():
+        raise OperationCancelledError()
+    note = FRAMES_NOTE.format(n=len(frames), start=fmt(seg.start_s), end=fmt(seg.end_s))
+    req = AIRequest(task="analysis", system=system + "\n" + note, prompt=prompt, tier=COMPLEX, temperature=0.2,
+                    media=[Media("image", data, "image/jpeg", label) for label, data in frames],
+                    json_schema=SegmentResult)
+    r = router.run(req, timeout_s=180, deadline_s=360, exclude={"gemini"})
+    return r.text, f"{r.provider}:{r.model}", "frames"
+
+
 def run_analysis(
     db: Database, paths: AppPaths, settings: AppSettings, service: GeminiService, req: AnalysisRequest,
-    progress: ProgressFn = lambda *_: None, cancel: threading.Event | None = None,
+    progress: ProgressFn = lambda *_: None, cancel: threading.Event | None = None, router=None,
 ) -> AnalysisOutcome:
     cancel = cancel or threading.Event()
     model = settings.gemini.model
@@ -140,11 +184,24 @@ def run_analysis(
                                    reused_report=True)
     usage_tracker.check_budget(db, settings.limits, p.to_send + (1 if p.proxy_needed else 0))
 
+    def _gemini_has_key() -> bool:
+        try:
+            return bool(service is not None and service._key())
+        except Exception:
+            return False
+
+    can_fallback = bool(router is not None and settings.ai.analysis_fallback and any(
+        router.keys.refs(pid) for pid in router.order() if pid != "gemini"))
+    gemini_down = "gemini" in settings.ai.disabled or not _gemini_has_key()
+    if gemini_down and not can_fallback:
+        raise GeminiError("no provider", i18n_key="gemini.not_configured")
+
     session_id = session_repo.create_session(db, req.video_id, req.mode, req.depth, req.focus)
     session_repo.set_status(db, session_id, SessionStatus.ANALYZING)
     outcome = AnalysisOutcome(session_id, None, 0, 0)
     try:
         uploaded: UploadedFile | None = None
+        proxy: Path | None = None
         if p.proxy_needed:
             check_cancel()
             progress("job.preparing", 0, 0)
@@ -159,8 +216,13 @@ def run_analysis(
             progress("job.uploading", 0, 0)
             if size_mb <= INLINE_MAX_MB:
                 uploaded = UploadedFile("", "", "video/mp4", inline_path=proxy)  # short video: no upload step
-            else:
-                uploaded = _upload(db, service, proxy, out.name, cancel)
+            elif not gemini_down:
+                try:
+                    uploaded = _upload(db, service, proxy, out.name, cancel)
+                except GeminiError as e:
+                    if not (can_fallback and e.i18n_key in FALLBACK_KEYS):
+                        raise
+                    gemini_down = True  # Gemini cannot take the video: every part goes to the backup provider
 
         knowledge = [(e.title, e.content) for e in knowledge_repo.current_entries(db) if e.kind == "fundamental"]
         season = [(e.title, e.content, f"{e.retrieved_at:%Y-%m-%d}", e.source_name or "")
@@ -173,6 +235,46 @@ def run_analysis(
         fatal: str | None = None
         first_detail = ""
         whole = len(analyzed_segs) == 1 and len(p.segments) == 1  # one segment = the whole copy: no cut points
+        ffmpeg_bin = find_ffmpeg(settings.ffmpeg_path) if can_fallback else ""
+
+        def do_fallback(entry: dict, seg: Segment, i: int) -> bool:
+            """Analyze this part on the next provider. True when it worked."""
+            nonlocal fatal
+            from fortnite_coach.ai.router import RouterError
+            from fortnite_coach.core.errors import UsageLimitExceededError
+
+            if proxy is None:
+                return False
+            try:
+                usage_tracker.check_budget(db, settings.limits, 1)
+                progress("job.fallback", i + 1, len(analyzed_segs))
+                text, by, mode = _fallback_segment(router, ffmpeg_bin, proxy, seg, system,
+                                                   segment_prompt(seg.start_s, seg.end_s, i, len(analyzed_segs)),
+                                                   cancel)
+                result = load_segment_result(text)
+                if mode == "frames":
+                    result.stats = None  # shots/edits cannot be counted from still frames
+            except OperationCancelledError:
+                raise
+            except UsageLimitExceededError:
+                entry["note"] = fatal = "error.usage_limit"
+                return False
+            except (RouterError, GeminiError, VideoError) as fe:
+                key = getattr(fe, "i18n_key", "error.gemini")
+                log.warning("Backup analysis of part %d failed: %s", seg.index, key)
+                entry["note"] = key
+                if gemini_down and key in ("providers.err_all_limited", "providers.err_all_auth",
+                                           "providers.err_none_available"):
+                    fatal = key  # nothing left that could analyze the remaining parts
+                return False
+            parsed.append(shift_segment(validate_segment(result, seg.index, seg.start_s, seg.end_s), off))
+            raw.append(json.loads(result.model_dump_json()))
+            request_cache.put(db, _cache_key(req, seg, by), text)
+            entry.update(analyzed=True, note="", by=by, mode=mode)
+            outcome.analyzed_segments += 1
+            outcome.fallback_segments += 1
+            return True
+
         off = req.start_s
         if off > 0:
             coverage.append({"index": -1, "start_s": 0.0, "end_s": round(off, 3), "analyzed": False, "note": "before_start"})
@@ -192,6 +294,12 @@ def run_analysis(
             key = _cache_key(req, seg, model)
             text = request_cache.get(db, key)
             from_cache = text is not None
+            if gemini_down and not from_cache:  # Gemini unusable (no key / quota / down): use the backup provider
+                if not do_fallback(entry, seg, i):
+                    entry["note"] = entry["note"] or "gemini.not_configured"
+                    outcome.failed_segments += 1
+                    outcome.errors.append(entry["note"])
+                continue
             try:
                 def ask():
                     res = service.generate_segment(uploaded, seg.start_s, seg.end_s, profile.fps, profile.low_resolution,
@@ -245,6 +353,11 @@ def run_analysis(
                         e = e2
                 first_detail = first_detail or str(e)
                 usage_tracker.record(db, model=model, kind="analysis", success=False, error_code=e.i18n_key)
+                if can_fallback and e.i18n_key in FALLBACK_KEYS:
+                    if e.i18n_key in FATAL_KEYS:
+                        gemini_down = True  # skip Gemini for the remaining parts of this video
+                    if do_fallback(entry, seg, i):
+                        continue
                 entry["note"] = e.i18n_key
                 outcome.failed_segments += 1
                 outcome.errors.append(e.i18n_key)

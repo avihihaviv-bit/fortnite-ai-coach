@@ -15,16 +15,19 @@ class AnalysisJob(QObject):
     finished = Signal(object)          # AnalysisOutcome
     failed = Signal(object)            # Exception
 
-    def __init__(self, db, paths, settings, service, request: AnalysisRequest):
+    def __init__(self, db, paths, settings, service, request: AnalysisRequest, router=None):
         super().__init__()
         self._args = (db, paths, settings, service, request)
+        self._router = router
         self._cancel = threading.Event()
         self.running = False
 
     def start(self) -> None:
         self.running = True
         db, paths, settings, service, req = self._args
-        run_task(lambda: run_analysis(db, paths, settings, service, req, progress=self.progress.emit, cancel=self._cancel),
+        router = self._router
+        run_task(lambda: run_analysis(db, paths, settings, service, req, progress=self.progress.emit, cancel=self._cancel,
+                                      router=router),
                  self._done, self._fail)
 
     def cancel(self) -> None:

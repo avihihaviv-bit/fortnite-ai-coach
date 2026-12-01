@@ -164,12 +164,12 @@ class Router:
             if (only and pid not in only) or (exclude and pid in exclude):
                 continue
             prov = self.providers[pid]
-            if hasattr(prov, "ensure_catalog"):
-                prov.ensure_catalog()
             refs = [r for r in self.keys.refs(pid) if not self._blocked(pid, r.key_id, "*")
                     or self._blocked(pid, r.key_id, "*").status != "invalid"]
             if not refs:
-                continue
+                continue  # no usable key: nothing is sent to this provider
+            if hasattr(prov, "ensure_catalog"):
+                prov.ensure_catalog()
             for ref in refs:
                 if self._blocked(pid, "*", "*"):
                     break  # the whole provider is cooling down / out of quota

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QWidget
 
 from fortnite_coach.ai import usage_tracker
@@ -27,6 +27,8 @@ def answer_html(a: ask_coach.CoachAnswer) -> str:
     p_open = "<p dir='rtl' align='right'>" if rtl else "<p>"
     parts = [f"<p><b>{escape(tr('coach.you'))}</b> {escape(a.question)}</p>",
              f"<p>{escape(a.answer).replace(chr(10), '<br>')}</p>"]
+    if a.provider:
+        parts.append(f"<p style='color:#9CA3AF'>{escape(tr('coach.answered_by', who=a.provider))}</p>")
     if a.key_points:
         parts.append(f"<p><b>{escape(tr('coach.remember'))}</b><br>" +
                      "<br>".join(f"• {escape(k)}" for k in a.key_points) + "</p>")
@@ -39,12 +41,15 @@ def answer_html(a: ask_coach.CoachAnswer) -> str:
 
 class CoachPage(BasePage):
     page_key = "coach"
+    chunk = Signal(str)   # streamed text from the worker thread -> shown as it arrives
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None):
         super().__init__(parent)
         self.ctx = ctx
         self.asking = False
         self.error = ""
+        self._streamed = ""
+        self.chunk.connect(self._on_chunk)
 
         # ---- what I struggle with (saved, used in every analysis and by Live Coach) ----
         self.notes_card = Card()
@@ -118,12 +123,12 @@ class CoachPage(BasePage):
         self.notes_status.setText(tr("coach.notes_saved"))
 
     def block_reason(self) -> str | None:
+        if self.ctx.ai_ready():
+            return None  # Gemini connected or another provider (Groq / OpenRouter) has a key
         status = self.ctx.gemini_status()
         if status is GeminiStatus.NOT_CONFIGURED:
             return "analysis.need_key"
-        if status is not GeminiStatus.CONNECTED:
-            return "analysis.need_test"
-        return None
+        return "analysis.need_test"
 
     def ask(self) -> None:
         if self.asking or self.block_reason():
@@ -136,10 +141,15 @@ class CoachPage(BasePage):
             return
         if self.notes.toPlainText().strip() != self.ctx.settings().player_struggles:
             self.save_notes()
-        self.asking, self.error = True, ""
+        self.asking, self.error, self._streamed = True, "", ""
+        self._pending_q = q
         self.render()
-        db, settings, service = self.ctx.db, self.ctx.settings(), self.ctx.gemini_service()
-        run_task(lambda: ask_coach.ask(db, settings, service, q), self._done, self._failed)
+        db, settings, router = self.ctx.db, self.ctx.settings(), self.ctx.router
+        run_task(lambda: ask_coach.ask(db, settings, router, q, on_chunk=self.chunk.emit), self._done, self._failed)
+
+    def _on_chunk(self, piece: str) -> None:
+        self._streamed += piece
+        self.answer.setText(answer_html(ask_coach.CoachAnswer(self._pending_q, self._streamed + " ▌")))
 
     def _done(self, ans) -> None:
         self.asking = False

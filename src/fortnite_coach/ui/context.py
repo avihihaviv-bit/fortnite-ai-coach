@@ -26,6 +26,8 @@ class AppContext:
     open_report: Callable[..., None]     # navigate to a report in History
     data_changed: Callable[[], None]       # refresh everything after a DB change
     live: object | None = None             # LiveCoach (None in some tests)
+    router: object | None = None           # ai.router.Router: Gemini / OpenRouter / Groq with failover
+    ai_ready: Callable[[], bool] = field(default=lambda: False)
     start_session: Callable[[], None] = field(default=lambda: None)  # start per the chosen mode
     stop_session: Callable[[], None] = field(default=lambda: None)
     preview_tip: Callable[[str], None] = field(default=lambda _t: None)  # show the overlay (settings preview)

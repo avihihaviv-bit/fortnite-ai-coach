@@ -223,10 +223,8 @@ class ClipsPage(BasePage):
         if n > MAX_BATCH:
             return "clips.too_many"
         status = self.ctx.gemini_status()
-        if status is GeminiStatus.NOT_CONFIGURED:
-            return "analysis.need_key"
-        if status is not GeminiStatus.CONNECTED:
-            return "analysis.need_test"
+        if status is not GeminiStatus.CONNECTED and not self.ctx.ai_ready():
+            return "analysis.need_key" if status is GeminiStatus.NOT_CONFIGURED else "analysis.need_test"
         if self.job is not None and self.job.running:
             return "analysis.running"
         return None
@@ -271,7 +269,7 @@ class ClipsPage(BasePage):
             self.message = tr("clips.unreadable", n=bad) if not ok else tr("clips.cancelled")
             self._render_actions()
             return
-        self.job.start_analyze(self.ctx.gemini_service())
+        self.job.start_analyze(self.ctx.gemini_service(), self.ctx.router)
         self._render_actions()
 
     def _on_finished(self, res) -> None:

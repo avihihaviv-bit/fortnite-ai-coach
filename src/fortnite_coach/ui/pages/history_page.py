@@ -121,6 +121,10 @@ class HistoryPage(BasePage):
                 reason = {"over_limit": tr("report.over_limit"), "before_start": tr("report.before_start")}.get(note, None) \
                     or tr(note)
                 cov_lines.append(tr("report.not_analyzed", start=fmt_ts(c["start_s"]), end=fmt_ts(c["end_s"]), reason=reason))
+        by = [f"{fmt_ts(c['start_s'])}–{fmt_ts(c['end_s'])}: {c['by']} ({tr('report.mode_' + c.get('mode', 'video'))})"
+              for c in cov if c.get("analyzed") and c.get("by")]
+        if by:
+            cov_lines.append(tr("report.analyzed_by", items="; ".join(by)))
         if d.dropped:
             cov_lines.append(tr("report.dropped", n=d.dropped))
         cov_label = QLabel("\n".join(cov_lines))

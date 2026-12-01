@@ -41,6 +41,7 @@ class CoachAnswer:
     key_points: list[str] = field(default_factory=list)
     drills: list[dict] = field(default_factory=list)
     search_queries: list[str] = field(default_factory=list)
+    provider: str = ""   # which AI answered ("groq: llama-3.3-70b-versatile")
 
 
 def player_context(db, notes: str = "") -> str:
@@ -73,34 +74,44 @@ def system_instruction(language: str) -> str:
         "beyond it. Be concrete: name the exact mechanic, keybind habit, build sequence, timing or decision,",
         "what to do instead, and why. No generic advice. Weapon stats and season meta change: do not state",
         "them as current facts. Never invent numbers about the player that are not in their data.",
-        f"Write answer, key_points and drills in {lang}. search_queries are always in English.",
+        f"Write in {lang}, as plain text without markdown symbols (no **, no #). Structure: a direct answer,",
+        "then 'Remember in-game:' with 2-4 short lines, then 1-2 drills (name, exact steps, minutes).",
+        "On the very LAST line write: SEARCH: <English YouTube/TikTok search phrase> | <another phrase>",
     ])
 
 
-def ask(db, settings, service, question: str) -> CoachAnswer:
+def split_search(text: str) -> tuple[str, list[str]]:
+    """'... SEARCH: a | b' at the end -> (answer without that line, [clean phrases])."""
+    lines = (text or "").rstrip().splitlines()
+    queries: list[str] = []
+    for i in range(len(lines) - 1, max(-1, len(lines) - 4), -1):
+        if lines[i].strip().upper().startswith("SEARCH:"):
+            queries = [q for q in (clean_query(x) for x in lines[i].split(":", 1)[1].split("|")) if q][:3]
+            lines = lines[:i]
+            break
+    return "\n".join(lines).strip(), queries
+
+
+def ask(db, settings, router, question: str, on_chunk=None) -> CoachAnswer:
+    """One question through the AI router (player's provider order, failover); streamed when on_chunk is set."""
+    from fortnite_coach.ai.providers.base import STANDARD, AIRequest
+    from fortnite_coach.ai.router import RouterError
+    from fortnite_coach.i18n.translator import get_translator
+
     q = (question or "").strip()[:MAX_QUESTION]
     if not q:
         raise GeminiError("empty question", i18n_key="coach.err_empty")
     usage_tracker.check_budget(db, settings.limits, 1)
-    from fortnite_coach.i18n.translator import get_translator
-
     lang = get_translator().language
     prompt = f"PLAYER DATA:\n{player_context(db, settings.player_struggles)}\n\nQUESTION:\n{q}"
+    req = AIRequest(task="coach", system=system_instruction(lang), prompt=prompt, tier=STANDARD, max_tokens=1500,
+                    temperature=0.4)
     try:
-        res = service.ask_json(system_instruction(lang), prompt, CoachAnswerOut)
-    except GeminiError as e:
-        usage_tracker.record(db, model=service.model, kind="coach", success=False, error_code=e.i18n_key)
-        raise
-    usage_tracker.record(db, model=service.model, kind="coach", success=True, prompt_tokens=res.prompt_tokens,
-                         output_tokens=res.output_tokens)
-    try:
-        out = CoachAnswerOut.model_validate(json.loads(res.text))
-    except Exception as e:
-        raise GeminiError("invalid answer", i18n_key="gemini.err_invalid_response") from e
-    drills = [{"name": d.name.strip(), "how": d.how.strip(), "minutes": max(1, min(60, int(d.minutes or 10)))}
-              for d in out.drills if d.name.strip()][:3]
-    queries = [q2 for q2 in (clean_query(x) for x in out.search_queries) if q2][:3]
-    return CoachAnswer(q, out.answer.strip(), [k.strip() for k in out.key_points if k.strip()][:5], drills, queries)
+        res = router.run(req, timeout_s=60, deadline_s=150, on_chunk=on_chunk)
+    except RouterError as e:
+        raise GeminiError(e.detail or e.i18n_key, i18n_key=e.i18n_key) from e
+    answer, queries = split_search(res.text)
+    return CoachAnswer(q, answer, [], [], queries, f"{res.provider}: {res.model}")
 
 
 # ---- history (local only) ------------------------------------------------------------------------

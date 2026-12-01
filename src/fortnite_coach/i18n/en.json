@@ -581,7 +581,7 @@
   "live.hotkey_line": "Live Coach on/off: {combo}",
   "live.stopped": "Live Coach stopped: {reason}",
   "live.need_ack": "Live Coach is off. Turn it on first: Settings → Live Coach (read the limits and tick the box).",
-  "live.need_gemini": "Live Coach needs a connected Gemini key (Settings → Gemini AI → Test connection).",
+  "live.need_gemini": "Live Coach needs an AI provider: a tested Gemini key, or a Groq / OpenRouter key (Settings → AI providers).",
   "live.err_daily_limit": "The daily Live Coach tip limit was reached (Settings → Live Coach).",
   "live.err_start": "Live Coach could not start (screen capture failed).",
   "live.err_hotkey": "Invalid Live hotkey. Use a modifier plus a key, different from the recording hotkeys.",
@@ -697,5 +697,10 @@
   "coach.history_empty": "No earlier answers yet.",
   "live.enabled": "Live Coach is on. Choose \"Live Coach only\" or \"Record + Live\" on the Record card and press Start (or F3).",
   "live.disabled": "Live Coach is off.",
-  "live.fix": "Fix it"
+  "live.fix": "Fix it",
+  "coach.answered_by": "Answered by {who}",
+  "job.fallback": "Gemini could not take part {i} of {n}: analyzing it with the backup provider…",
+  "report.analyzed_by": "Parts analyzed by a backup provider: {items}",
+  "report.mode_frames": "still frames, less precise",
+  "report.mode_video": "video"
 }

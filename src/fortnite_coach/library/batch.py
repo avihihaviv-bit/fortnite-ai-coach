@@ -70,7 +70,7 @@ FATAL_STOP = {"gemini.err_key", "gemini.err_no_free_quota", "gemini.err_quota_da
 
 
 def analyze_all(db, paths, settings, service, items: list[Prepared], progress=lambda *_: None,
-                cancel: threading.Event | None = None) -> BatchResult:
+                cancel: threading.Event | None = None, router=None) -> BatchResult:
     res = BatchResult()
     todo = [p for p in items if p.request is not None]
     for i, p in enumerate(todo, 1):
@@ -79,7 +79,7 @@ def analyze_all(db, paths, settings, service, items: list[Prepared], progress=la
             break
         progress("clips.analyzing", i, len(todo))
         try:
-            o = pipeline.run_analysis(db, paths, settings, service, p.request, cancel=cancel)
+            o = pipeline.run_analysis(db, paths, settings, service, p.request, cancel=cancel, router=router)
             res.items.append(BatchItemResult(p.path, o.report_id, failed_segments=o.failed_segments))
         except OperationCancelledError:
             res.stopped_reason = "error.cancelled"
@@ -123,10 +123,10 @@ class BatchJob(QObject):
         self.items = items
         self.prepared.emit(items)
 
-    def start_analyze(self, service) -> None:
+    def start_analyze(self, service, router=None) -> None:
         self.running = True
         run_task(lambda: analyze_all(self.db, self.paths, self.settings, service, self.items, self.progress.emit,
-                                     self._cancel), self._done, self._fail)
+                                     self._cancel, router), self._done, self._fail)
 
     def _done(self, res) -> None:
         self.running = False

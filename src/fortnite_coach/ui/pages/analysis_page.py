@@ -521,10 +521,8 @@ class AnalysisPage(BasePage):
         if self.current is None:
             return "analysis.need_video"
         status = self.ctx.gemini_status()
-        if status is GeminiStatus.NOT_CONFIGURED:
-            return "analysis.need_key"
-        if status is not GeminiStatus.CONNECTED:
-            return "analysis.need_test"
+        if status is not GeminiStatus.CONNECTED and not self.ctx.ai_ready():
+            return "analysis.need_key" if status is GeminiStatus.NOT_CONFIGURED else "analysis.need_test"
         if self.job is not None and self.job.running:
             return "analysis.running"
         return None
@@ -571,7 +569,8 @@ class AnalysisPage(BasePage):
                   used=usage_tracker.requests_today(self.ctx.db), limit=settings.limits.max_requests_per_day)
         if not auto and not self.confirm(tr("analysis.confirm_title"), text):
             return
-        self.job = AnalysisJob(self.ctx.db, self.ctx.paths, settings, self.ctx.gemini_service(), req)
+        self.job = AnalysisJob(self.ctx.db, self.ctx.paths, settings, self.ctx.gemini_service(), req,
+                               router=self.ctx.router)
         self.job.progress.connect(self._on_progress)
         self.job.finished.connect(self._on_done)
         self.job.failed.connect(self._on_failed)

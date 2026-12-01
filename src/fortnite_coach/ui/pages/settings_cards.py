@@ -164,6 +164,12 @@ class LiveCard(Card):
         if key is not None:
             lv.hotkey = key
         lv.model = self.model_combo.currentData() or ""
+        ai = s.ai.model_copy()  # the router reads per-tier model choices from here
+        models = {k: v for k, v in ai.models.items() if k != "gemini:fast"}
+        if lv.model:
+            models["gemini:fast"] = lv.model
+        ai.models = models
+        s.ai = ai
         s.live = lv
         self.ctx.save_settings(s)
         self._msg = tr("live.saved") if key is not None else "⚠  " + tr("live.err_hotkey")

@@ -145,13 +145,13 @@ def test_live_stops_on_fatal_error(win):
     w, client, qtbot = win
     connect(w, qtbot)
     _enable_live(w)
-    w.settings.live.model = w.settings.gemini.model  # same model: nothing to fall back to
-    client._responses = [FakeAPIError(429, "RESOURCE_EXHAUSTED quota limit: 0 TEST DATA")]
+    # no free quota on Flash-Lite AND on Flash, and no other provider has a key -> Live stops
+    client._responses = [FakeAPIError(429, "RESOURCE_EXHAUSTED quota limit: 0 TEST DATA")] * 2
     assert w.live.start()
     qtbot.waitUntil(lambda: len(w.live.capture.latest(5)) >= 2, timeout=20000)
     w.live.request_now()
     qtbot.waitUntil(lambda: not w.live.active, timeout=10000)
-    assert w.live.last_error == "gemini.err_no_free_quota"
+    assert w.live.last_error == "providers.err_all_limited"
     assert "Live Coach stopped" in w.overlay.text
 
 
@@ -349,13 +349,14 @@ def test_live_warns_after_repeated_failures(win):
     w, client, qtbot = win
     connect(w, qtbot)
     _enable_live(w)
-    client._responses = [FakeAPIError(503, "UNAVAILABLE TEST DATA")] * 3
+    from fortnite_coach.ai.router import RouterError
+
     assert w.live.start()
     seen = []
     w.live.warning.connect(seen.append)
-    for _ in range(3):
-        w.live._failed(FakeAPIError(503, "UNAVAILABLE TEST DATA"), "m")
-    assert seen == ["gemini.err_server"] and w.live.active
+    for _ in range(3):  # every provider failed with network trouble, three times in a row
+        w.live._failed(RouterError("gemini.err_network", []))
+    assert seen == ["gemini.err_network"] and w.live.active
     assert "not answering" in w.overlay.text
 
 
@@ -368,11 +369,15 @@ def test_live_model_auto_prefers_lite_and_falls_back(win):
     w, client, qtbot = win
     connect(w, qtbot)  # fake key lists flash + flash-lite
     _enable_live(w)
-    assert w.live.start()
-    assert w.live.model == "gemini-2.5-flash-lite"
     assert "separately" in w.settings_page.live_card.feedback.text() or "per model" in w.settings_page.live_card.feedback.text()
-    w.live._failed(FakeAPIError(429, "RESOURCE_EXHAUSTED limit: 0 TEST DATA"), w.live.model)
-    assert w.live.active and w.live.model == w.settings.gemini.model  # switched instead of stopping
+    client._responses = [FakeAPIError(429, "RESOURCE_EXHAUSTED limit: 0 TEST DATA"), TIP]
+    assert w.live.start()
+    qtbot.waitUntil(lambda: len(w.live.capture.latest(5)) >= 2, timeout=20000)
+    w.live.request_now()
+    qtbot.waitUntil(lambda: w.live.tips_shown == 1, timeout=10000)
+    # Flash-Lite had no free quota -> the router used Flash in the same request; Live kept running
+    assert w.live.active and w.live.model == "gemini:gemini-2.5-flash"
+    assert [m for m, _, _ in client.generate_calls[-2:]] == ["gemini-2.5-flash-lite", "gemini-2.5-flash"]
 
 
 def test_f2_toggles_recording_and_loads_the_video(win):

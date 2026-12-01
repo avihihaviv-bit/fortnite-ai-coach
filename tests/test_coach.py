@@ -11,10 +11,8 @@ from fortnite_coach.i18n.translator import get_translator
 from fortnite_coach.workers.task import wait_all
 from tests.fake_gemini import FakeClient
 
-ANSWER = json.dumps({
-    "answer": "TEST DATA: protect before you shoot", "key_points": ["TEST DATA cone first"],
-    "drills": [{"name": "TEST DATA box drill", "how": "TEST DATA steps", "minutes": 10}],
-    "search_queries": ["box fight wall take tutorial"]})
+ANSWER = ("TEST DATA: protect before you shoot.\nRemember in-game:\nTEST DATA cone first\n"
+          "TEST DATA box drill: 10 rounds, 10 minutes\nSEARCH: box fight wall take tutorial | piece control basics")
 
 
 @pytest.fixture
@@ -50,8 +48,9 @@ def test_ask_coach_answers_with_drills_and_links(win):
     html = page.answer.text()
     assert "protect before you shoot" in html and "TEST DATA box drill" in html
     assert "tiktok.com/search?q=fortnite+box+fight+wall+take+tutorial" in html
-    model, prompt, cfg = client.generate_calls[-1]
-    assert "I lose box fights when they take my wall" in prompt      # their own words go to the coach
+    model, contents, cfg = client.generate_calls[-1]
+    assert "I lose box fights when they take my wall" in str(contents)  # their own words go to the coach
+    assert "Answered by gemini" in html
     assert w.settings.player_struggles.startswith("I lose box fights")
     from fortnite_coach.ai import usage_tracker
 
