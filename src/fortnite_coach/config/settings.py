@@ -79,6 +79,16 @@ class VideoSettings(BaseModel):
     segment_seconds: int = Field(default=120, ge=30, le=600)
 
 
+class AISettings(BaseModel):
+    """Multi-provider routing. Keys are NOT here (Credential Manager / environment variables only)."""
+
+    order: list[str] = Field(default_factory=lambda: ["gemini", "openrouter", "groq"])  # primary first
+    disabled: list[str] = Field(default_factory=list)
+    key_ids: dict[str, list[str]] = Field(default_factory=dict)  # provider -> non-secret labels of saved keys
+    models: dict[str, str] = Field(default_factory=dict)         # "provider:tier" -> model chosen by the user
+    analysis_fallback: bool = True   # if Gemini cannot analyze a video part, try the next provider
+
+
 class AppSettings(BaseModel):
     settings_version: int = 1  # missing in old saved settings -> upgraded on load
     language: Language = Language.HEBREW
@@ -95,4 +105,5 @@ class AppSettings(BaseModel):
     recording: RecordingSettings = Field(default_factory=RecordingSettings)
     video: VideoSettings = Field(default_factory=VideoSettings)
     live: LiveSettings = Field(default_factory=LiveSettings)
+    ai: AISettings = Field(default_factory=AISettings)
     clip_folders: list[str] = Field(default_factory=list)

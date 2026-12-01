@@ -11,7 +11,7 @@ import re
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-_KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_\-]{20,}")
+_KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|gsk_[0-9A-Za-z]{20,}|sk-or-[0-9A-Za-z\-_]{20,}")
 _secrets: set[str] = set()
 
 
