@@ -156,3 +156,17 @@ def test_providers_screen(make, qtbot):
     assert w.settings.ai.order[0] == "groq" and page.rows["groq"].name.text().startswith("1.")
     groq.enabled.setChecked(False)
     assert "groq" in w.settings.ai.disabled and "groq" not in w.router.order()
+
+
+def test_known_gemini_quota_skips_straight_to_backup(make, qtbot, sample_video):
+    from fortnite_coach.ai.providers.base import Kind, ProviderError
+    from tests.test_ui_analysis import connect
+
+    servers = Servers({})
+    w, client = make([], servers, {"openrouter": "sk-or-v1-" + "Q" * 40})
+    connect(w, qtbot)
+    w.router.observe("gemini", "main", w.settings.gemini.model, ProviderError(Kind.QUOTA, "per day TEST DATA"))
+    page = analyze(w, qtbot, sample_video)
+    assert page.job_error is None
+    assert client.generate_calls == []           # no request wasted on a Gemini known to be out of quota
+    assert servers.chats and servers.chats[0][0] == "openrouter"

@@ -193,6 +193,8 @@ def run_analysis(
     can_fallback = bool(router is not None and settings.ai.analysis_fallback and any(
         router.keys.refs(pid) for pid in router.order() if pid != "gemini"))
     gemini_down = "gemini" in settings.ai.disabled or not _gemini_has_key()
+    if not gemini_down and can_fallback and router.is_blocked("gemini", model) in ("exhausted", "invalid"):
+        gemini_down = True  # known to be out of quota / key invalid: don't waste a request, go to the backup
     if gemini_down and not can_fallback:
         raise GeminiError("no provider", i18n_key="gemini.not_configured")
 
@@ -353,6 +355,11 @@ def run_analysis(
                         e = e2
                 first_detail = first_detail or str(e)
                 usage_tracker.record(db, model=model, kind="analysis", success=False, error_code=e.i18n_key)
+                if router is not None:
+                    from fortnite_coach.ai.providers.gemini import _KIND
+                    from fortnite_coach.ai.providers.base import ProviderError as _PE
+
+                    router.observe("gemini", "main", model, _PE(_KIND.get(e.i18n_key, "unavailable"), str(e)[:200]))
                 if can_fallback and e.i18n_key in FALLBACK_KEYS:
                     if e.i18n_key in FATAL_KEYS:
                         gemini_down = True  # skip Gemini for the remaining parts of this video

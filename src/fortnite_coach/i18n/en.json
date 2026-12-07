@@ -754,5 +754,10 @@
   "providers.err_stream_cut": "The answer was cut off. Ask again.",
   "providers.err_bad_request": "The request was refused as invalid, so it was not sent to other providers.",
   "providers.err_env_key": "This key comes from an environment variable; remove it in Windows, not here.",
-  "providers.sidebar_ready": "AI ready: {names}"
+  "providers.sidebar_ready": "AI ready: {names}",
+  "about.diag": "Copy diagnostic report",
+  "about.diag_copied": "Copied to the clipboard (no keys inside). Paste it into the chat with whoever helps you (Ctrl+V). Also saved: {path}",
+  "help.diag_title": "Something not working?",
+  "help.diag_text": "Click the button, then paste (Ctrl+V) into the chat with whoever helps you. It explains exactly what is wrong on your PC, with no keys inside.",
+  "about.diag_tray": "Diagnostic report copied. Paste it with Ctrl+V."
 }

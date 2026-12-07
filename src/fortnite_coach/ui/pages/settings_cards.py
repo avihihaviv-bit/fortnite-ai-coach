@@ -359,7 +359,9 @@ class AboutCard(Card):
         self.live_btn.clicked.connect(lambda: _open(docs_path("LIVE_COACH.md")))
         self.logs_btn = QPushButton()
         self.logs_btn.clicked.connect(lambda: _open(self.ctx.paths.logs_dir))
-        for b in (self.selftest_btn, self.privacy_btn, self.live_btn, self.logs_btn):
+        self.diag_btn = QPushButton(objectName="PrimaryButton")
+        self.diag_btn.clicked.connect(self.copy_diagnostics)
+        for b in (self.diag_btn, self.selftest_btn, self.privacy_btn, self.live_btn, self.logs_btn):
             row.addWidget(b)
         row.addStretch(1)
         self.result = _wrap(QLabel())
@@ -368,6 +370,24 @@ class AboutCard(Card):
         self.body.addLayout(row)
         self.body.addWidget(self.result)
         self.body.addWidget(self.privacy)
+
+    def copy_diagnostics(self) -> None:
+        """Copy a report with no keys to the clipboard (and save it next to the logs) to send to whoever helps."""
+        from PySide6.QtWidgets import QApplication
+
+        from fortnite_coach.diagnostics import build_report
+
+        try:
+            text = build_report(self.window())
+        except Exception as e:  # the report must never crash the app
+            text = f"Diagnostic report failed: {type(e).__name__}"
+        QApplication.clipboard().setText(text)
+        try:
+            (self.ctx.paths.logs_dir / "diagnostics.txt").write_text(text, encoding="utf-8")
+        except OSError:
+            pass
+        self.result_text = tr("about.diag_copied", path=str(self.ctx.paths.logs_dir / "diagnostics.txt"))
+        self.render()
 
     def run_self_test(self) -> None:
         from fortnite_coach.selftest import run_self_test
@@ -397,6 +417,7 @@ class AboutCard(Card):
         self.set_title(tr("about.title"), tr("about.subtitle"))
         self.info.setText(tr("about.info", version=__version__, data=str(p.root), logs=str(p.logs_dir / "app.log")))
         self.selftest_btn.setText(tr("about.selftest"))
+        self.diag_btn.setText(tr("about.diag"))
         self.selftest_btn.setEnabled(not self.running)
         self.privacy_btn.setText(tr("about.privacy"))
         self.live_btn.setText(tr("about.live_coach"))

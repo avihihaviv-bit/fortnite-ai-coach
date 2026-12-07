@@ -133,6 +133,26 @@ class Router:
     def _set(self, key: str, status: str, seconds: float, detail: str = "") -> None:
         self._state[key] = EntryState(status, self._clock() + seconds, scrub(detail)[:200])
 
+    def observe(self, provider: str, key_id: str, model: str, error: ProviderError) -> None:
+        """A failure seen outside the router (e.g. the specialised video path): remember it the same way."""
+        if error.kind in (Kind.BAD_REQUEST, Kind.BLOCKED, Kind.UNSUPPORTED):
+            return
+        prov = self.providers.get(provider)
+        if prov is None:
+            return
+        from fortnite_coach.ai.provider_keys import KeyRef
+
+        self._apply(Candidate(prov, KeyRef(provider, key_id, "legacy"), model), error)
+        self._save_state()
+
+    def is_blocked(self, provider: str, model: str, key_id: str = "main") -> str | None:
+        """Why this provider/model cannot be used right now (status), or None."""
+        for parts in ((provider, "*", "*"), (provider, "*", model), (provider, key_id, "*")):
+            st = self._blocked(*parts)
+            if st:
+                return st.status
+        return None
+
     def reset(self, provider: str | None = None) -> None:
         """Forget cooldowns / invalid marks (e.g. after the player fixed a key)."""
         self._state = {k: v for k, v in self._state.items() if provider and not k.startswith(provider + "|")}

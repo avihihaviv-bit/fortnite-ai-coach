@@ -754,5 +754,10 @@
   "providers.err_stream_cut": "התשובה נקטעה. שאל שוב.",
   "providers.err_bad_request": "הבקשה נדחתה כלא תקינה, ולכן לא נשלחה לספקים אחרים.",
   "providers.err_env_key": "המפתח הזה מגיע ממשתנה סביבה; מסירים אותו ב-Windows, לא כאן.",
-  "providers.sidebar_ready": "AI מוכן: {names}"
+  "providers.sidebar_ready": "AI מוכן: {names}",
+  "about.diag": "העתק דוח אבחון",
+  "about.diag_copied": "הועתק ללוח (בלי מפתחות). הדבק אותו בצ'אט למי שעוזר לך (Ctrl+V). נשמר גם כאן: {path}",
+  "help.diag_title": "משהו לא עובד?",
+  "help.diag_text": "לחץ על הכפתור, ואז הדבק (Ctrl+V) בצ'אט למי שעוזר לך. זה מסביר בדיוק מה לא תקין במחשב שלך, בלי מפתחות.",
+  "about.diag_tray": "דוח האבחון הועתק. הדבק עם Ctrl+V."
 }

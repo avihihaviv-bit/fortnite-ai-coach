@@ -138,6 +138,8 @@ class MainWindow(QMainWindow):
         self.tray = TrayController(self.recording, self, live=self.live, start=self.start_session,
                                    stop=self.stop_session)
         self.tray.open_requested.connect(self.bring_to_front)
+        self.tray.a_diag.triggered.connect(lambda: (self.settings_page.about_card.copy_diagnostics(),
+                                                    self.tray.notify(tr("about.diag_tray"))))
         self.tray.quit_requested.connect(self.quit_app)
         self._quitting = False
         self.quit_on_close = False
@@ -201,6 +203,7 @@ class MainWindow(QMainWindow):
         g.last_test_ok, g.last_test_at, g.last_test_error = None, None, None  # a new key must be tested
         self.settings.gemini = g
         self._save_settings(self.settings)
+        self.router.reset("gemini")  # an old "invalid key" mark must not block the new key
         self.refresh_gemini_status()
 
     def run_connection_test(self) -> None:
@@ -238,6 +241,8 @@ class MainWindow(QMainWindow):
             g = self.settings.gemini.model_copy()
             g.last_test_ok, g.last_test_at, g.last_test_error = result.ok, result.tested_at, result.error_key
             g.last_test_detail = result.detail
+            if result.ok:
+                self.router.reset("gemini")  # the key works now: forget earlier failures
             if result.available_models:
                 g.available_models = result.available_models
             if result.picked_model:

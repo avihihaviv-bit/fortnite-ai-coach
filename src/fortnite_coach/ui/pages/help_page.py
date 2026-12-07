@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from fortnite_coach.i18n.translator import get_translator, tr
 from fortnite_coach.ui.pages.base import BasePage
@@ -19,6 +19,17 @@ class HelpPage(BasePage):
         super().__init__(parent)
         self.ctx = ctx
         self.cards: list[tuple[Card, QLabel, str]] = []
+        # "something is wrong?" first: one click gives a report (no keys) to paste to whoever helps
+        self.diag_card = Card()
+        row = QHBoxLayout()
+        self.diag_text = QLabel()
+        self.diag_text.setWordWrap(True)
+        self.diag_btn = QPushButton(objectName="PrimaryButton")
+        self.diag_btn.clicked.connect(self._copy_diag)
+        row.addWidget(self.diag_text, 1)
+        row.addWidget(self.diag_btn)
+        self.diag_card.body.addLayout(row)
+        self.content.addWidget(self.diag_card)
         for key in SECTIONS:
             card = Card()
             body = QLabel()
@@ -30,8 +41,19 @@ class HelpPage(BasePage):
             self.cards.append((card, body, key))
         self.finish()
 
+    def _copy_diag(self) -> None:
+        win = self.window()
+        sp = getattr(win, "settings_page", None)
+        if sp is not None:
+            sp.about_card.copy_diagnostics()
+            self.diag_text.setText(sp.about_card.result_text)
+
     def retranslate(self) -> None:
         super().retranslate()
+        if hasattr(self, "diag_card"):
+            self.diag_card.set_title(tr("help.diag_title"))
+            self.diag_text.setText(tr("help.diag_text"))
+            self.diag_btn.setText(tr("about.diag"))
         hk = ("Ctrl+Shift+F9", "Ctrl+Shift+F10")
         live_hk, toggle = "F3", "F2"
         if self.ctx is not None:

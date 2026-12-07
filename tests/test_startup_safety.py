@@ -180,3 +180,51 @@ def test_settings_save_themselves_and_survive_redraws(qtbot, tmp_path):
     assert settings_repo.load_settings(db).live.interval_s == 25
     w._quitting = True
     db.close()
+
+
+def test_diagnostic_report_has_the_facts_and_no_keys(qtbot, tmp_path):
+    from PySide6.QtWidgets import QApplication
+
+    from fortnite_coach.app import create_app
+    from fortnite_coach.config.paths import AppPaths
+    from fortnite_coach.db.engine import Database
+    from fortnite_coach.ui.main_window import MainWindow
+
+    create_app([])
+    paths = AppPaths(tmp_path / "h").ensure()
+    db = Database(paths.database).init()
+    w = MainWindow(db, paths, recording_source="test")
+    qtbot.addWidget(w)
+    gem = "AIza" + "K" * 35
+    groq = "gsk_" + "G" * 40
+    w.key_store.save(gem)
+    w.provider_keys.add("groq", groq)
+    (paths.logs_dir / "app.log").write_text(f"2026 WARNING something failed with key {gem}\n", encoding="utf-8")
+    w.pages["help"].diag_btn.click()
+    text = QApplication.clipboard().text()
+    assert "diagnostic report" in text and "key saved: yes" in text and "Groq" in text
+    assert gem not in text and groq not in text and "[REDACTED]" in text      # never a key
+    assert (paths.logs_dir / "diagnostics.txt").exists()
+    w._quitting = True
+    db.close()
+
+
+def test_fixing_the_gemini_key_clears_the_routers_invalid_mark(qtbot, tmp_path):
+    from fortnite_coach.ai.providers.base import Kind, ProviderError
+    from fortnite_coach.app import create_app
+    from fortnite_coach.config.paths import AppPaths
+    from fortnite_coach.db.engine import Database
+    from fortnite_coach.ui.main_window import MainWindow
+
+    create_app([])
+    paths = AppPaths(tmp_path / "h").ensure()
+    db = Database(paths.database).init()
+    w = MainWindow(db, paths, recording_source="test")
+    qtbot.addWidget(w)
+    w.router.observe("gemini", "main", "gemini-2.5-flash", ProviderError(Kind.AUTH, "bad key"))
+    assert w.router.is_blocked("gemini", "gemini-2.5-flash") == "invalid"
+    w.settings_page.key_edit.setText("AIza" + "N" * 35)
+    w.settings_page.save_key_btn.click()
+    assert w.router.is_blocked("gemini", "gemini-2.5-flash") is None
+    w._quitting = True
+    db.close()

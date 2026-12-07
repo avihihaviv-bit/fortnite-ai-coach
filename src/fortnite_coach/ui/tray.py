@@ -41,6 +41,7 @@ class TrayController(QObject):
         self.a_start = QAction(menu)
         self.a_stop = QAction(menu)
         self.a_live = QAction(menu)
+        self.a_diag = QAction(menu)
         self.a_quit = QAction(menu)
         self.a_open.triggered.connect(self.open_requested)
         self.a_start.triggered.connect(start or self.rc.start)
@@ -49,7 +50,7 @@ class TrayController(QObject):
             self.a_live.triggered.connect(live.toggle)
             live.state_changed.connect(lambda _a: self.render())
         self.a_quit.triggered.connect(self.quit_requested)
-        for a in (self.a_open, self.a_start, self.a_stop, self.a_live):
+        for a in (self.a_open, self.a_start, self.a_stop, self.a_live, self.a_diag):
             menu.addAction(a)
         menu.addSeparator()
         menu.addAction(self.a_quit)
@@ -79,6 +80,7 @@ class TrayController(QObject):
         self.a_stop.setEnabled(rec or live)
         self.a_live.setText(tr("live.turn_off") if live else tr("live.turn_on"))
         self.a_live.setVisible(self.live is not None)
+        self.a_diag.setText(tr("about.diag"))
 
     def notify(self, text: str) -> None:
         if self.available:
