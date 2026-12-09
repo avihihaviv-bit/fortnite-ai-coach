@@ -27,6 +27,9 @@ class Servers:
     def __call__(self, method, url, headers, body, timeout, stream=False):
         host = "groq" if "groq.com" in url else "openrouter"
         if method == "GET":
+            if host == "groq":  # the key's own model list, like Groq answers it
+                return HttpResponse(200, {}, json.dumps({"data": [
+                    {"id": "meta-llama/llama-4-scout-17b-16e-instruct"}, {"id": "llama-3.3-70b-versatile"}]}).encode())
             return HttpResponse(200, {}, json.dumps(CATALOG).encode())
         payload = json.loads(body)
         self.chats.append((host, payload))

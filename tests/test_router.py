@@ -307,7 +307,9 @@ def test_sse_streaming_parse():
 def test_end_to_end_gemini_quota_falls_over_to_groq_http(tmp_path):
     """The real Groq HTTP code behind the router: Gemini says quota used up -> Groq answers."""
     gem = Scripted("gemini", [ProviderError(Kind.QUOTA, "per day")], models=("g1",))
-    http = FakeHttp([HttpResponse(429, {"retry-after": "5"}, b'{"error":{"message":"Rate limit reached for requests per minute"}}'),
+    models = {"data": [{"id": "llama-3.3-70b-versatile"}, {"id": "llama-3.1-8b-instant"}]}
+    http = FakeHttp([HttpResponse(200, {}, json.dumps(models).encode()),   # the key's model list
+                     HttpResponse(429, {"retry-after": "5"}, b'{"error":{"message":"Rate limit reached for requests per minute"}}'),
                      ok_json("TEST DATA groq answer", "llama-3.3-70b-versatile")])
     groq = GroqProvider(transport=http)
     groq.TEXT_MODELS = {"standard": ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")}
@@ -315,7 +317,7 @@ def test_end_to_end_gemini_quota_falls_over_to_groq_http(tmp_path):
     r = e.router.run(req())
     # Groq's first model hit a per-minute limit -> its next model answered (Groq limits are per model)
     assert r.provider == "groq" and r.text == "TEST DATA groq answer"
-    assert [b["model"] for _, _, _, b in http.sent] == ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+    assert [b["model"] for m, _, _, b in http.sent if m == "POST"] == ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
 
 
 def test_keys_live_only_in_credential_store(tmp_path, memory_keyring):
@@ -354,3 +356,37 @@ def test_gemini_provider_keeps_its_client_alive_during_the_call():
 
     g = GeminiProvider(lambda: AppSettings(), client_factory=lambda k, t: Client())
     assert g.generate(req(), "k", "gemini-2.5-flash", 5).text == "TEST DATA ok"
+
+
+def test_unsupported_option_or_size_tries_the_next_provider_instead_of_stopping():
+    for body in (b'{"error":{"message":"response_format is not supported by this model"}}',
+                 b'{"error":{"message":"This model\'s maximum context length is 32768 tokens"}}',
+                 b'{"error":{"message":"Request too large"}}'):
+        assert classify_http(400, body, {}).kind == Kind.UNSUPPORTED
+    assert classify_http(413, b"payload too large", {}).kind == Kind.UNSUPPORTED
+    assert classify_http(400, b'{"error":{"message":"messages: field required"}}', {}).kind == Kind.BAD_REQUEST
+
+
+def test_openrouter_auto_router_is_not_asked_for_json_mode():
+    from pydantic import BaseModel
+
+    class S(BaseModel):
+        a: int
+
+    http = FakeHttp([ok_json('{"a": 1}')])
+    o = OpenRouterProvider(transport=http)
+    o.generate(AIRequest("coach", "s", "p", json_schema=S), "k", "openrouter/free", 10)
+    body = http.sent[0][3]
+    assert "response_format" not in body and "JSON" in body["messages"][0]["content"]  # asked in the prompt
+
+
+def test_groq_uses_the_keys_real_model_list():
+    models = {"data": [{"id": "llama-3.3-70b-versatile"}, {"id": "whisper-large-v3"},
+                       {"id": "meta-llama/llama-5-scout-vision"}, {"id": "llama-3.1-8b-instant"}]}
+    http = FakeHttp([HttpResponse(200, {}, json.dumps(models).encode())])
+    g = GroqProvider(transport=http)
+    g.ensure_catalog("gsk_test")
+    assert "whisper-large-v3" not in g.available                      # speech models are not chat models
+    assert g.models_for("fast", {TEXT, IMAGES}) == ["meta-llama/llama-5-scout-vision"]  # old vision ids retired
+    assert g.models_for("standard", {TEXT})[0] == "llama-3.3-70b-versatile"
+    assert http.sent[0][2]["Authorization"] == "Bearer gsk_test"

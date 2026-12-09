@@ -50,6 +50,11 @@ def classify_http(status: int, body: bytes, headers: dict) -> ProviderError:
         return ProviderError(Kind.UNAVAILABLE, detail, status=status, retry_after=retry_after)
     if status == 400 and ("image" in low or "video" in low) and ("support" in low or "not allowed" in low):
         return ProviderError(Kind.UNSUPPORTED, detail, status=status)
+    if status in (400, 413, 422) and any(w in low for w in (
+            "response_format", "json mode", "json_object", "structured output", "context length", "context_length",
+            "maximum context", "too large", "too long", "payload", "request entity", "max_tokens", "reduce the length")):
+        # this model/provider cannot take this request (option or size) - another one may: not a content error
+        return ProviderError(Kind.UNSUPPORTED, detail, status=status)
     if status in (400, 413, 422):
         if "safety" in low or "moderation" in low or "flagged" in low:
             return ProviderError(Kind.BLOCKED, detail, status=status)
@@ -104,7 +109,7 @@ class OpenAICompatProvider(Provider):
                              {"role": "user", "content": self._content(req, model)}]}
         if req.max_tokens:
             body["max_tokens"] = req.max_tokens
-        if req.json_schema is not None:
+        if req.json_schema is not None and JSON in self.capabilities(model):
             body["response_format"] = {"type": "json_object"}
         if stream:
             body["stream"] = True
@@ -193,22 +198,51 @@ class GroqProvider(OpenAICompatProvider):
                    "standard": ("llama-3.3-70b-versatile", "meta-llama/llama-4-maverick-17b-128e-instruct"),
                    COMPLEX: ("llama-3.3-70b-versatile", "meta-llama/llama-4-maverick-17b-128e-instruct")}
 
+    NOT_CHAT = ("whisper", "tts", "guard", "embed", "orpheus", "playai", "distil", "prompt-guard", "compound")
+
+    def __init__(self, transport=urllib_transport):
+        super().__init__(transport)
+        self.available: list[str] = []     # the key's real model list (Groq retires models often)
+        self.available_at = 0.0
+        self._tried_at = 0.0
+
+    @staticmethod
+    def is_vision(model: str) -> bool:
+        m = model.lower()
+        return "llama-4" in m or "vision" in m or "-vl" in m or "scout" in m or "maverick" in m
+
+    def ensure_catalog(self, api_key: str | None = None) -> None:
+        if not api_key or (self.available and time.time() - self.available_at < 6 * 3600):
+            return
+        if time.time() - self._tried_at < 600:
+            return
+        self._tried_at = time.time()
+        try:
+            ids = [m for m in self.list_models(api_key, timeout_s=10) if not any(x in m.lower() for x in self.NOT_CHAT)]
+        except ProviderError:
+            return
+        if ids:
+            self.available, self.available_at = ids, time.time()
+
     def capabilities(self, model: str) -> set[str]:
         caps = {TEXT, JSON, STREAM}
-        if "llama-4" in model or "vision" in model:
+        if self.is_vision(model):
             caps.add(IMAGES)
         return caps
 
     def models_for(self, tier, needs, available=None):
-        if IMAGES in needs or VIDEO in needs:
-            models = list(self.VISION)
-            if VIDEO in needs:
-                return []  # no video input on Groq
-        else:
-            models = list(self.TEXT_MODELS.get(tier, self.TEXT_MODELS["standard"]))
-        if available:  # the key's real model list wins; keep only models it offers
-            models = [m for m in models if m in available] or [m for m in available
-                                                                if (IMAGES in needs) == ("llama-4" in m)][:2]
+        if VIDEO in needs:
+            return []  # no video input on Groq
+        vision = IMAGES in needs
+        models = list(self.VISION) if vision else list(self.TEXT_MODELS.get(tier, self.TEXT_MODELS["standard"]))
+        live = available or self.available
+        if live:  # the preferred models the key really has, then other suitable ones it offers
+            kept = [m for m in models if m in live]
+            if vision:
+                others = [m for m in live if self.is_vision(m)]
+            else:  # bigger models first for text
+                others = sorted(live, key=lambda m: any(x in m for x in ("70b", "120b", "maverick", "32b")), reverse=True)
+            models = list(dict.fromkeys(kept + others))[:3]
         return models
 
 
@@ -251,7 +285,7 @@ class OpenRouterProvider(OpenAICompatProvider):
         if cat:
             self.catalog, self.catalog_at = cat, time.time()
 
-    def ensure_catalog(self) -> None:
+    def ensure_catalog(self, api_key: str | None = None) -> None:
         """Read the public free-model list at most every 6 hours; on failure keep the built-in choices."""
         if self.catalog and time.time() - self.catalog_at < 6 * 3600:
             return
@@ -264,6 +298,8 @@ class OpenRouterProvider(OpenAICompatProvider):
             pass
 
     def capabilities(self, model: str) -> set[str]:
+        if model == "openrouter/free":  # picks a different model each time: JSON mode is not guaranteed
+            return {TEXT, IMAGES, STREAM}
         info = self.catalog.get(model)
         if info is None:
             ins = {"text", "image", "video"} if model in self.FALLBACK["video"] else {"text", "image"}

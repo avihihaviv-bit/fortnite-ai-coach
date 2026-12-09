@@ -189,7 +189,10 @@ class Router:
             if not refs:
                 continue  # no usable key: nothing is sent to this provider
             if hasattr(prov, "ensure_catalog"):
-                prov.ensure_catalog()
+                try:  # OpenRouter: public free-model list; Groq: the key's own model list
+                    prov.ensure_catalog(self.keys.secret(refs[0]))
+                except Exception as e:
+                    log.warning("Model list for %s not read: %s", pid, type(e).__name__)
             for ref in refs:
                 if self._blocked(pid, "*", "*"):
                     break  # the whole provider is cooling down / out of quota
