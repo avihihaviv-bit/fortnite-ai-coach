@@ -127,6 +127,10 @@ class TrainingPlanPage(BasePage):
     def __init__(self, ctx: AppContext, parent: QWidget | None = None):
         super().__init__(parent)
         self.ctx = ctx
+        from fortnite_coach.ui.widgets.weekly_card import WeeklyCard
+
+        self.weekly_card = WeeklyCard(ctx)  # the player's days / minutes -> a week from all analyzed videos
+        self.content.addWidget(self.weekly_card)
         self.summary_card = Card()
         srow = QHBoxLayout()
         self.summary = QLabel()
@@ -162,6 +166,7 @@ class TrainingPlanPage(BasePage):
     def reload(self) -> None:
         self.plan = plan_repo.active_plan(self.ctx.db)
         self._render()
+        self.weekly_card.render()
 
     def _render(self) -> None:
         from fortnite_coach.ui.pages.history_page import HistoryPage  # noqa: F401  (code_label import side effects)

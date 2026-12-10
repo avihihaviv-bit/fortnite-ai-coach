@@ -89,6 +89,15 @@ class AISettings(BaseModel):
     analysis_fallback: bool = True   # if Gemini cannot analyze a video part, try the next provider
 
 
+class WeeklyPrefs(BaseModel):
+    """The player's limits for the weekly plan."""
+
+    days_per_week: int = Field(default=4, ge=1, le=7)
+    minutes_per_day: int = Field(default=45, ge=15, le=240)
+    weekdays: list[int] = Field(default_factory=list)   # 0=Monday .. 6=Sunday; empty = spread automatically
+    goal: str = Field(default="", max_length=300)
+
+
 class AppSettings(BaseModel):
     settings_version: int = 1  # missing in old saved settings -> upgraded on load
     language: Language = Language.HEBREW
@@ -106,4 +115,5 @@ class AppSettings(BaseModel):
     video: VideoSettings = Field(default_factory=VideoSettings)
     live: LiveSettings = Field(default_factory=LiveSettings)
     ai: AISettings = Field(default_factory=AISettings)
+    weekly: WeeklyPrefs = Field(default_factory=WeeklyPrefs)
     clip_folders: list[str] = Field(default_factory=list)

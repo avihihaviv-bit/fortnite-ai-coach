@@ -34,7 +34,7 @@ def delete_all_analysis_data(db: Database) -> None:
             s.execute(delete(model))
         from fortnite_coach.db.models import Setting
 
-        s.execute(delete(Setting).where(Setting.key == "coach_chat"))  # the Ask-the-coach history
+        s.execute(delete(Setting).where(Setting.key.in_(("coach_chat", "weekly_plan"))))  # derived from analyses
 
 
 def clear_cache(cache_dir: Path) -> int:
