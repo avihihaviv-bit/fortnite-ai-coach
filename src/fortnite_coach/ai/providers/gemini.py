@@ -51,9 +51,12 @@ class GeminiProvider(Provider):
     def models_for(self, tier, needs, available=None):
         from fortnite_coach.ai.gemini_config import live_model
 
-        g = self._settings().gemini
+        s = self._settings()
+        g = s.gemini
         main = g.model
-        lite = live_model(g.available_models, main)
+        # fast requests (Live tips) honour the Live model the player picked in older versions too
+        chosen = (getattr(getattr(s, "live", None), "model", "") or "") if tier == FAST else ""
+        lite = live_model(g.available_models, main, chosen)
         order = [lite, main] if tier == FAST else [main, lite]
         return list(dict.fromkeys(m for m in order if m))
 

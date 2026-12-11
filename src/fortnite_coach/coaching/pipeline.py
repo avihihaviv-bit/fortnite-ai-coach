@@ -272,6 +272,8 @@ def run_analysis(
             parsed.append(shift_segment(validate_segment(result, seg.index, seg.start_s, seg.end_s), off))
             raw.append(json.loads(result.model_dump_json()))
             request_cache.put(db, _cache_key(req, seg, by), text)
+            # also under the regular key: re-analyzing the same video reuses this answer instead of resending
+            request_cache.put(db, _cache_key(req, seg, model), text)
             entry.update(analyzed=True, note="", by=by, mode=mode)
             outcome.analyzed_segments += 1
             outcome.fallback_segments += 1

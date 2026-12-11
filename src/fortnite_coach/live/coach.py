@@ -24,8 +24,11 @@ from fortnite_coach.workers.task import run_task
 log = logging.getLogger(__name__)
 
 # errors after which more requests cannot succeed today / without user action
-FATAL_KEYS = {"providers.err_none_available", "providers.err_all_auth", "providers.err_all_limited","gemini.err_key", "gemini.err_no_free_quota", "gemini.err_quota_daily", "gemini.err_region",
+FATAL_KEYS = {"providers.err_none_available", "providers.err_all_auth", "providers.err_all_limited",
+              "gemini.err_key", "gemini.err_no_free_quota", "gemini.err_quota_daily", "gemini.err_region",
               "gemini.err_model", "gemini.err_permission", "gemini.err_no_key"}
+# these two also come from a short rate-limit cooldown (60 s): then Live keeps going instead of stopping
+COOLDOWN_KEYS = {"providers.err_none_available", "providers.err_all_limited"}
 
 SYSTEM = {
     "en": ("You are a live Fortnite coach looking over the player's shoulder. You get the last few screenshots "
@@ -221,11 +224,21 @@ class LiveCoach(QObject):
             self.recent_tips = [*self.recent_tips, text][-3:]
             self.tip.emit(text)
 
+    def _only_cooling_down(self, err: Exception) -> bool:
+        """True when the providers are only rate limited for a short while (not out of quota / invalid)."""
+        from fortnite_coach.ai.providers.base import Kind
+
+        attempts = getattr(err, "attempts", None) or []
+        if attempts:
+            return any(a.get("error") == Kind.RATE_LIMIT for a in attempts)
+        cooling = getattr(self.router, "cooling_down", None)
+        return bool(cooling and cooling())
+
     def _failed(self, err: Exception) -> None:
         self.busy = False
         key = getattr(err, "i18n_key", None) or classify(err).i18n_key
         log.warning("Live tip failed: %s", key)   # each provider attempt is logged + counted by the router
-        if key in FATAL_KEYS:
+        if key in FATAL_KEYS and not (key in COOLDOWN_KEYS and self._only_cooling_down(err)):
             self._fail(key)
             return
         self._fails += 1

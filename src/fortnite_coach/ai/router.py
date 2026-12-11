@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import random
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -90,6 +91,7 @@ class Router:
         self.db, self._settings, self.keys, self.providers = db, settings_provider, keys, providers
         self._sleep, self._rand, self._clock = sleep, rand, clock
         self._state: dict[str, EntryState] = {}
+        self._lock = threading.RLock()   # live tips, the coach and analyses use the router from worker threads
         self.active: tuple[str, str] | None = None   # (provider, model) of the last success
         self._load_state()
 
@@ -114,7 +116,9 @@ class Router:
         from fortnite_coach.db.models import Setting
 
         now = self._clock()
-        data = {"entries": {k: vars(v) for k, v in self._state.items() if v.until > now},
+        with self._lock:
+            entries = dict(self._state)
+        data = {"entries": {k: dict(vars(v)) for k, v in entries.items() if v.until > now},
                 "active": list(self.active) if self.active else None}
         try:
             with self.db.session() as s:
@@ -127,11 +131,19 @@ class Router:
             log.warning("Could not save router state: %s", type(e).__name__)
 
     def _blocked(self, *parts: str) -> EntryState | None:
-        st = self._state.get("|".join(parts))
+        with self._lock:
+            st = self._state.get("|".join(parts))
         return st if st and st.until > self._clock() else None
 
     def _set(self, key: str, status: str, seconds: float, detail: str = "") -> None:
-        self._state[key] = EntryState(status, self._clock() + seconds, scrub(detail)[:200])
+        with self._lock:
+            self._state[key] = EntryState(status, self._clock() + seconds, scrub(detail)[:200])
+
+    def cooling_down(self) -> bool:
+        """Some provider / model is in a short rate-limit cooldown right now."""
+        now = self._clock()
+        with self._lock:
+            return any(v.status == "cooldown" and v.until > now for v in self._state.values())
 
     def observe(self, provider: str, key_id: str, model: str, error: ProviderError) -> None:
         """A failure seen outside the router (e.g. the specialised video path): remember it the same way."""
@@ -155,7 +167,8 @@ class Router:
 
     def reset(self, provider: str | None = None) -> None:
         """Forget cooldowns / invalid marks (e.g. after the player fixed a key)."""
-        self._state = {k: v for k, v in self._state.items() if provider and not k.startswith(provider + "|")}
+        with self._lock:
+            self._state = {k: v for k, v in self._state.items() if provider and not k.startswith(provider + "|")}
         self._save_state()
 
     def _quota_seconds(self, provider: str) -> float:
@@ -238,6 +251,8 @@ class Router:
                             chunks.append(piece)
                             streamed = True
                             on_chunk(piece)
+                        if not "".join(chunks).strip():  # same rule as generate(): an empty answer is a failure
+                            raise ProviderError(Kind.UNAVAILABLE, "empty answer")
                         resp = AIResponse("".join(chunks), pid, c.model)
                     else:
                         resp = c.provider.generate(req, secret, c.model, timeout_s)
@@ -339,8 +354,10 @@ class Router:
                     st.errors_today += n
                 elif avg is not None:
                     st.avg_latency_ms = int(avg)
+            with self._lock:
+                entries = list(self._state.items())
             for ref in self.keys.refs(pid):
-                blocked = [(k, v) for k, v in self._state.items()
+                blocked = [(k, v) for k, v in entries
                            if (k.startswith(f"{pid}|{ref.key_id}|") or k.startswith(f"{pid}|*|"))
                            and v.until > self._clock() and not (v.status == "model_unavailable")]
                 if any(v.status == "invalid" for _, v in blocked):

@@ -29,11 +29,12 @@ def _today_start() -> datetime:
 
 
 def requests_today(db: Database) -> int:
-    """Requests actually sent to Google today (cache hits are free and not counted)."""
+    """Requests that got an answer today (cache hits are free). Failed attempts are not counted: the router
+    may try several providers / retries for one request, and a refused request does not use free quota."""
     with db.session() as s:
         return s.scalar(select(func.count(ApiUsage.id)).where(
             ApiUsage.timestamp >= _today_start(), ApiUsage.kind.in_(COUNTED_KINDS),
-            ApiUsage.cache_hit.is_(False))) or 0
+            ApiUsage.cache_hit.is_(False), ApiUsage.success.is_(True))) or 0
 
 
 def tokens_today(db: Database) -> int:
@@ -102,5 +103,7 @@ def summary(db: Database, days: int) -> UsageSummary:
 
 def live_requests_today(db: Database) -> int:
     with db.session() as s:
+        # tips actually given: the router records every provider attempt (failover / retries) as its own row
         return s.scalar(select(func.count(ApiUsage.id)).where(ApiUsage.timestamp >= _today_start(),
-                                                              ApiUsage.kind == "live")) or 0
+                                                              ApiUsage.kind == "live",
+                                                              ApiUsage.success.is_(True))) or 0

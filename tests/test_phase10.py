@@ -38,7 +38,7 @@ def test_usage_summary_counts(tmp_path):
     s = usage_tracker.summary(db, 1)
     assert (s.sent, s.cache_hits, s.connection_tests, s.tokens_in, s.tokens_out) == (3, 1, 1, 100, 20)
     assert s.failures["gemini.err_rate_limit"] == 1 and s.per_day[0][1:] == (3, 1, 1)
-    assert usage_tracker.requests_today(db) == 3
+    assert usage_tracker.requests_today(db) == 2  # the failed (rate-limited) attempt is not counted
 
 
 def test_clear_result_cache(tmp_path):

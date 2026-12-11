@@ -390,3 +390,38 @@ def test_groq_uses_the_keys_real_model_list():
     assert g.models_for("fast", {TEXT, IMAGES}) == ["meta-llama/llama-5-scout-vision"]  # old vision ids retired
     assert g.models_for("standard", {TEXT})[0] == "llama-3.3-70b-versatile"
     assert http.sent[0][2]["Authorization"] == "Bearer gsk_test"
+
+
+def test_empty_stream_fails_over(tmp_path):
+    class Empty(Scripted):
+        def stream(self, req, api_key, model, timeout_s):
+            self.calls.append((api_key, model))
+            return iter(())
+
+    a, b = Empty("alpha"), Scripted("beta", ["TEST DATA answer"])
+    e = Env(tmp_path, {"alpha": a, "beta": b})
+    got = []
+    r = e.router.run(req(), on_chunk=got.append)
+    assert r.provider == "beta" and "".join(got).strip() == "TEST DATA answer"
+
+
+def test_stream_timeout_becomes_provider_error():
+    import socket
+
+    def lines():
+        yield b'data: {"choices":[{"delta":{"content":"Hi"}}]}\n'
+        raise socket.timeout("read timed out")
+
+    g = GroqProvider(transport=FakeHttp([HttpResponse(200, {}, b"", lines())]))
+    with pytest.raises(ProviderError) as e:
+        list(g.stream(req(), "k", "llama-3.3-70b-versatile", 5))
+    assert e.value.kind == Kind.TIMEOUT
+
+
+def test_failed_attempts_do_not_eat_the_daily_limit(tmp_path):
+    from fortnite_coach.ai import usage_tracker
+
+    a = Scripted("alpha", [ProviderError(Kind.UNAVAILABLE, "503")] * 3)
+    e = Env(tmp_path, {"alpha": a, "beta": Scripted("beta")})
+    e.router.run(AIRequest(task="coach", system="s", prompt="p"))
+    assert usage_tracker.requests_today(e.db) == 1     # 3 failed attempts + 1 answer = one request

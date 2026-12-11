@@ -159,7 +159,7 @@ class OpenAICompatProvider(Provider):
             data = r.json()
             yield ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             return
-        for raw in r.lines:
+        for raw in self._iter_lines(r.lines):
             line = raw.decode("utf-8", "replace").strip()
             if not line.startswith("data:"):
                 continue  # comments / keep-alives (": OPENROUTER PROCESSING")
@@ -175,6 +175,20 @@ class OpenAICompatProvider(Provider):
             delta = ((data.get("choices") or [{}])[0].get("delta") or {}).get("content")
             if delta:
                 yield delta
+
+    @staticmethod
+    def _iter_lines(lines) -> Iterator[bytes]:
+        """Read the event stream; a timeout / dropped connection while reading becomes a ProviderError."""
+        it = iter(lines)
+        while True:
+            try:
+                raw = next(it)
+            except StopIteration:
+                return
+            except (TimeoutError, OSError) as e:  # socket.timeout is a TimeoutError subclass
+                kind = Kind.TIMEOUT if isinstance(e, TimeoutError) else Kind.NETWORK
+                raise ProviderError(kind, scrub(str(e))[:200]) from e
+            yield raw
 
     def list_models(self, api_key: str, timeout_s: float = 20) -> list[str]:
         try:
