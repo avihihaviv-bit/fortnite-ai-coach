@@ -184,3 +184,21 @@ def test_segment_relative_timestamps_are_converted():
     assert validate_segment(SegmentResult.model_validate(data), 1, 120, 240).mistakes[0].start_s == 150
     data = json.loads(segment_json(start="09:00"))  # neither absolute nor relative: rejected
     assert validate_segment(SegmentResult.model_validate(data), 1, 120, 240).dropped == 2
+
+
+def test_schema_refused_retries_with_json_in_instructions(tmp_path):
+    """Google can refuse a structured-output schema as too complex (400). The segment must still be analyzed."""
+    from fortnite_coach.ai.gemini_service import GeminiService, UploadedFile
+    from fortnite_coach.ai.schemas import SegmentResult
+    from tests.fake_gemini import FakeAPIError, FakeClient, segment_json
+
+    refused = FakeAPIError(400, "INVALID_ARGUMENT: The specified schema produces a constraint that has too many states")
+    client = FakeClient(responses=[refused, refused, segment_json("00:03")])
+    video = tmp_path / "v.mp4"
+    video.write_bytes(b"\x00" * 100)
+    svc = GeminiService(lambda: "k", "gemini-2.5-flash", client_factory=lambda k, t: client, sleep=lambda s: None)
+    res = svc.generate_segment(UploadedFile("", "", "video/mp4", inline_path=video), 0, 60, 1.0, True,
+                               "SYSTEM", "PROMPT", SegmentResult)
+    assert "EDIT_EXPOSED_AFTER" in res.text
+    _, _, cfg = client.generate_calls[-1]
+    assert cfg.response_schema is None and "JSON schema" in cfg.system_instruction

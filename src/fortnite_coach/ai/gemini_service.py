@@ -281,7 +281,7 @@ class GeminiService:
 
         inline_bytes = file.inline_path.read_bytes() if file.inline_path else None
 
-        def build(minimal: bool):
+        def build(minimal: bool, plain: bool = False):
             offsets = {} if whole_video else {"start_offset": f"{start_s:.1f}s", "end_offset": f"{end_s:.1f}s"}
             rate = None if minimal else fps
             meta = types.VideoMetadata(**offsets, fps=rate) if (offsets or rate) else None
@@ -290,18 +290,24 @@ class GeminiService:
             else:
                 video = types.Part(file_data=types.FileData(file_uri=file.uri, mime_type=file.mime_type),
                                    video_metadata=meta)
+            system = system_instruction
+            if plain:  # the model refused the structured-output schema: ask for the same JSON in words
+                import json as _json
+
+                system += ("\n\nAnswer with ONLY one JSON object (no markdown) matching this JSON schema:\n"
+                           + _json.dumps(schema.model_json_schema(), ensure_ascii=False))
             config = types.GenerateContentConfig(
-                system_instruction=system_instruction,
+                system_instruction=system,
                 response_mime_type="application/json",
-                response_schema=schema,
+                response_schema=None if plain else schema,
                 temperature=0.2,
                 media_resolution=None if minimal else (types.MediaResolution.MEDIA_RESOLUTION_LOW if low_resolution
                                                        else types.MediaResolution.MEDIA_RESOLUTION_MEDIUM),
             )
             return [types.Content(role="user", parts=[video, types.Part(text=prompt)])], config
 
-        def call(minimal: bool):
-            contents, config = build(minimal)
+        def call(minimal: bool, plain: bool = False):
+            contents, config = build(minimal, plain)
             resp = self.client.models.generate_content(model=self.model, contents=contents, config=config)
             text = getattr(resp, "text", None)
             if not text:
@@ -321,4 +327,12 @@ class GeminiService:
                 raise
             # Some models reject optional video settings (custom fps / media resolution): retry once without them.
             log.warning("Retrying segment without optional video settings after: %s", str(e)[:200])
-            return self._with_retries(lambda: call(True), cancel)
+            try:
+                return self._with_retries(lambda: call(True), cancel)
+            except GeminiError as e2:
+                if e2.i18n_key != "gemini.err_bad_request":
+                    raise
+                # e.g. "schema ... too many states": Google refuses a structured-output schema it finds too
+                # complex. Ask for the same JSON in the instructions instead (the parser accepts it).
+                log.warning("Retrying segment without the response schema after: %s", str(e2)[:200])
+                return self._with_retries(lambda: call(True, plain=True), cancel)

@@ -86,9 +86,9 @@ def test_same_video_again_costs_nothing_and_gives_no_xp(env):
 
 def test_partial_failure_is_reported_honestly(env):
     db, paths, s, req = env
-    # segment 2 fails both with and without the optional video settings
+    # segment 2 fails normally, without the optional video settings, and without the response schema
     c = FakeClient(responses=[segment_json("00:05"), FakeAPIError(400, "bad request"), FakeAPIError(400, "bad request"),
-                              segment_json("01:05")])
+                              FakeAPIError(400, "bad request"), segment_json("01:05")])
     out = run_analysis(db, paths, s, svc(c), req)
     assert out.analyzed_segments == 2 and out.failed_segments == 1
     cov = report_repo.report_detail(db, out.report_id).report.coverage

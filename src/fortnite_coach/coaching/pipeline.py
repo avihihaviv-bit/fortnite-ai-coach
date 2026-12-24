@@ -40,7 +40,7 @@ from fortnite_coach.video.segments import Segment, plan_segments
 log = logging.getLogger(__name__)
 # Videos up to this size are sent inside the request (no Files API upload). Requests are limited to
 # about 20 MB including base64 overhead, so 14 MB of video is the safe maximum.
-INLINE_MAX_MB = 14.0
+INLINE_MAX_MB = 12.0  # base64 adds ~1/3: stays well under Google's 20 MB request limit
 
 FATAL_KEYS = {"gemini.err_key", "gemini.err_quota_daily", "gemini.err_model", "gemini.not_configured",
               "gemini.err_no_free_quota", "gemini.err_region", "gemini.err_file"}
