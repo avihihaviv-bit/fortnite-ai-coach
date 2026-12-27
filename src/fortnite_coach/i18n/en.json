@@ -142,8 +142,8 @@
   "common.no": "No",
   "common.none": "none",
   "depth.quick.desc": "0.5 frames/s, fewest tokens",
-  "depth.standard.desc": "1 frame/s, low resolution",
-  "depth.detailed.desc": "2 frames/s, higher resolution, more quota",
+  "depth.standard.desc": "1 frame/s over the whole video",
+  "depth.detailed.desc": "2 frames/s over the whole video, more quota",
   "analysis.setup": "Analysis setup",
   "analysis.setup_sub": "Analysis runs only when you click Analyze, after you have finished playing.",
   "analysis.mode": "Game mode",
@@ -803,5 +803,10 @@
   "weekday.3.short": "Thu",
   "weekday.4.short": "Fri",
   "weekday.5.short": "Sat",
-  "weekday.6.short": "Sun"
+  "weekday.6.short": "Sun",
+  "depth.precise": "Precise (fights)",
+  "depth.precise.desc": "finds the fights, then 4 frames/s on each; best accuracy",
+  "job.scan": "Finding the fights in the video…",
+  "report.no_fight": "scanned quickly, not reviewed in detail",
+  "report.uncertain": "Not sure (the AI had low confidence; not counted in XP, repeated mistakes or your plan)"
 }

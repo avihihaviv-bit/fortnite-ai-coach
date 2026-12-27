@@ -300,9 +300,13 @@ class GeminiService:
                 system_instruction=system,
                 response_mime_type="application/json",
                 response_schema=None if plain else schema,
-                temperature=0.2,
-                media_resolution=None if minimal else (types.MediaResolution.MEDIA_RESOLUTION_LOW if low_resolution
-                                                       else types.MediaResolution.MEDIA_RESOLUTION_MEDIUM),
+                # Gemini 3+ is tuned for its default temperature; lowering it makes answers worse
+                temperature=0.2 if self.model.startswith("gemini-2") else None,
+                media_resolution=None if minimal else (
+                    types.MediaResolution.MEDIA_RESOLUTION_LOW if low_resolution
+                    # on Gemini 3+ "medium" video frames are as small as "low"; "high" keeps on-screen text readable
+                    else types.MediaResolution.MEDIA_RESOLUTION_MEDIUM if self.model.startswith("gemini-2")
+                    else types.MediaResolution.MEDIA_RESOLUTION_HIGH),
             )
             return [types.Content(role="user", parts=[video, types.Part(text=prompt)])], config
 

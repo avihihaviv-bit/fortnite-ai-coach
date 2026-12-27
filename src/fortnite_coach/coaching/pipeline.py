@@ -24,6 +24,9 @@ from fortnite_coach.ai.gemini_response_parser import ParsedSegment, load_segment
 from fortnite_coach.ai.gemini_service import GeminiService, UploadedFile
 from fortnite_coach.ai.schemas import SegmentResult
 from fortnite_coach.coaching.aggregate import aggregate
+from fortnite_coach.coaching.fight_windows import (
+    MAX_WINDOWS, SCAN_SYSTEM, SHORT_VIDEO_S, ScanResult, build_windows, gaps, scan_prompt,
+)
 from fortnite_coach.coaching.levels import level_from_xp
 from fortnite_coach.coaching.prompt_builder import segment_prompt, system_instruction
 from fortnite_coach.config.paths import AppPaths
@@ -91,10 +94,32 @@ def _cache_key(req: AnalysisRequest, seg: Segment, model: str) -> str:
                                   prompt=PROMPT_VERSION)
 
 
+def _scan_key(req: AnalysisRequest, covered_s: float, model: str) -> str:
+    return _cache_key(req, Segment(-1, 0.0, covered_s, True), model + ":scan")
+
+
+def _cached_windows(db: Database, req: AnalysisRequest, covered_s: float, model: str) -> list[Segment] | None:
+    """Windows of the 'precise' depth when they are already known without a request, else None."""
+    if covered_s <= SHORT_VIDEO_S:
+        return [Segment(0, 0.0, covered_s, True)]
+    text = request_cache.get(db, _scan_key(req, covered_s, model))
+    if text is None:
+        return None
+    try:
+        return build_windows(ScanResult.model_validate_json(text).moments, covered_s)
+    except ValueError:
+        return None
+
+
 def plan(db: Database, settings: AppSettings, req: AnalysisRequest) -> AnalysisPlan:
     remaining = max(0.0, req.duration_s - req.start_s)
     segs = plan_segments(remaining, settings.video.segment_seconds, settings.limits.max_video_seconds)
     analyzed = [s for s in segs if s.analyzed]
+    if req.depth is AnalysisDepth.PRECISE and analyzed:
+        windows = _cached_windows(db, req, analyzed[-1].end_s, settings.gemini.model)
+        if windows is None:  # not scanned yet: the scan + at most MAX_WINDOWS fights
+            return AnalysisPlan(segs, 1 + MAX_WINDOWS, 0, proxy_needed=True)
+        analyzed = windows or analyzed
     cached = sum(1 for s in analyzed if request_cache.get(db, _cache_key(req, s, settings.gemini.model)))
     to_send = len(analyzed) - cached
     return AnalysisPlan(segs, to_send, cached, proxy_needed=to_send > 0)
@@ -158,6 +183,36 @@ def _fallback_segment(router, ffmpeg: str, proxy: Path, seg: Segment, system: st
                     json_schema=SegmentResult)
     r = router.run(req, timeout_s=180, deadline_s=360, exclude={"gemini"})
     return r.text, f"{r.provider}:{r.model}", "frames"
+
+
+def _window_clip(settings: AppSettings, paths: AppPaths, req: AnalysisRequest, seg: Segment, cancel) -> UploadedFile:
+    start = req.start_s + seg.start_s
+    out = proxy_path(paths.clips_dir, req.fingerprint, 720, seg.length_s, start)
+    clip = make_proxy(find_ffmpeg(settings.ffmpeg_path), Path(req.video_path), out, height=720,
+                      max_seconds=seg.length_s, start_s=start, cancel=cancel)
+    return UploadedFile("", "", "video/mp4", inline_path=clip)
+
+
+def _find_windows(db: Database, service: GeminiService, settings: AppSettings, req: AnalysisRequest, uploaded,
+                  covered_s: float, model: str, progress: ProgressFn, cancel) -> list[Segment]:
+    """Quick low-resolution pass over the whole copy -> the fights. [] = analyze the video the regular way."""
+    known = _cached_windows(db, req, covered_s, model)
+    if known is not None or uploaded is None:
+        return known or []
+    progress("job.scan", 0, 0)
+    try:
+        res = service.generate_segment(uploaded, 0.0, covered_s, 1.0, True, SCAN_SYSTEM, scan_prompt(covered_s),
+                                       ScanResult, cancel, whole_video=True)
+        usage_tracker.record(db, model=model, kind="analysis", success=True, prompt_tokens=res.prompt_tokens,
+                             output_tokens=res.output_tokens)
+        windows = build_windows(ScanResult.model_validate_json(res.text).moments, covered_s)
+    except (GeminiError, ValueError) as e:
+        # the regular path reports the real reason (or switches provider) if Gemini is really unavailable
+        log.warning("Fight scan failed, analyzing the whole video instead: %s", str(e)[:200])
+        return []
+    request_cache.put(db, _scan_key(req, covered_s, model), res.text)
+    log.info("Fight scan: %d windows in %.0f s", len(windows), covered_s)
+    return windows
 
 
 def run_analysis(
@@ -273,16 +328,34 @@ def run_analysis(
             raw.append(json.loads(result.model_dump_json()))
             request_cache.put(db, _cache_key(req, seg, by), text)
             # also under the regular key: re-analyzing the same video reuses this answer instead of resending
-            request_cache.put(db, _cache_key(req, seg, model), text)
+            if not windowed:  # window answers use clip time, this one uses the time of the whole copy
+                request_cache.put(db, _cache_key(req, seg, model), text)
             entry.update(analyzed=True, note="", by=by, mode=mode)
             outcome.analyzed_segments += 1
             outcome.fallback_segments += 1
             return True
 
         off = req.start_s
+        seg_list, windowed = p.segments, False
+        if req.depth is AnalysisDepth.PRECISE:
+            covered_s = analyzed_segs[-1].end_s
+            windows = None if gemini_down else _find_windows(db, service, settings, req, uploaded, covered_s, model,
+                                                             progress, cancel)
+            if windows:
+                seg_list, analyzed_segs, windowed, whole = windows, windows, True, False
+            else:  # nothing found (or Gemini is not available): the whole video at the standard frame rate
+                profile = DEPTH_PROFILES[AnalysisDepth.STANDARD]
+                if p.proxy_needed:  # a long video can need more requests than the fights would have
+                    usage_tracker.check_budget(db, settings.limits, len(analyzed_segs))
         if off > 0:
             coverage.append({"index": -1, "start_s": 0.0, "end_s": round(off, 3), "analyzed": False, "note": "before_start"})
-        for i, seg in enumerate(p.segments):
+        if windowed:
+            for a, b in gaps(seg_list, covered_s):
+                coverage.append({"index": -1, "start_s": round(a + off, 3), "end_s": round(b + off, 3),
+                                 "analyzed": False, "note": "report.no_fight"})
+            coverage += [{"index": s.index, "start_s": round(s.start_s + off, 3), "end_s": round(s.end_s + off, 3),
+                          "analyzed": False, "note": "over_limit"} for s in p.segments if not s.analyzed]
+        for i, seg in enumerate(seg_list):
             entry = {"index": seg.index, "start_s": round(seg.start_s + off, 3), "end_s": round(seg.end_s + off, 3),
                      "analyzed": False, "note": ""}
             coverage.append(entry)
@@ -304,11 +377,14 @@ def run_analysis(
                     outcome.failed_segments += 1
                     outcome.errors.append(entry["note"])
                 continue
+            # a fight window is sent as its own exact clip, so its timestamps cannot be misread
+            t0, t1, shift = (0.0, seg.length_s, off + seg.start_s) if windowed else (seg.start_s, seg.end_s, off)
             try:
                 def ask():
-                    res = service.generate_segment(uploaded, seg.start_s, seg.end_s, profile.fps, profile.low_resolution,
-                                                   system, segment_prompt(seg.start_s, seg.end_s, i, len(analyzed_segs)),
-                                                   SegmentResult, cancel, whole_video=whole)
+                    source = _window_clip(settings, paths, req, seg, cancel) if windowed else uploaded
+                    res = service.generate_segment(source, t0, t1, profile.fps, profile.low_resolution,
+                                                   system, segment_prompt(t0, t1, i, len(analyzed_segs)),
+                                                   SegmentResult, cancel, whole_video=whole or windowed)
                     usage_tracker.record(db, model=model, kind="analysis", success=True,
                                          prompt_tokens=res.prompt_tokens, output_tokens=res.output_tokens)
                     return res.text
@@ -328,14 +404,14 @@ def run_analysis(
                     request_cache.put(db, key, text)
                 else:
                     usage_tracker.record(db, model=model, kind="analysis", success=True, cache_hit=True)
-                parsed.append(shift_segment(validate_segment(result, seg.index, seg.start_s, seg.end_s), off))
+                parsed.append(shift_segment(validate_segment(result, seg.index, t0, t1), shift))
                 raw.append(json.loads(text))
                 entry["analyzed"] = True
                 outcome.analyzed_segments += 1
             except OperationCancelledError:
                 raise
             except GeminiError as e:
-                if (e.i18n_key in ("gemini.err_file", "gemini.err_model") and uploaded is not None
+                if (not windowed and e.i18n_key in ("gemini.err_file", "gemini.err_model") and uploaded is not None
                         and uploaded.inline_path is None and p.proxy_needed
                         and proxy.stat().st_size / 1_048_576 <= INLINE_MAX_MB):
                     # The uploaded file could not be found: send the video inside the request instead.

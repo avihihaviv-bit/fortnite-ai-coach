@@ -23,7 +23,7 @@ class UsageLimits(BaseModel):
     max_requests_per_day: int = Field(default=20, ge=0, le=1000)
     max_video_seconds: int = Field(default=600, ge=10, le=3600)  # 10 minutes = about 5 requests
     max_frames_per_analysis: int = Field(default=24, ge=1, le=200)
-    max_upload_mb: int = Field(default=100, ge=1, le=2000)
+    max_upload_mb: int = Field(default=400, ge=1, le=2000)
 
 
 class GeminiSettings(BaseModel):

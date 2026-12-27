@@ -142,8 +142,8 @@
   "common.no": "לא",
   "common.none": "אין",
   "depth.quick.desc": "חצי פריים לשנייה, הכי מעט טוקנים",
-  "depth.standard.desc": "פריים לשנייה, רזולוציה נמוכה",
-  "depth.detailed.desc": "2 פריימים לשנייה, רזולוציה גבוהה יותר, יותר מכסה",
+  "depth.standard.desc": "תמונה אחת בשנייה על כל הסרטון",
+  "depth.detailed.desc": "2 תמונות בשנייה על כל הסרטון, יותר מכסה",
   "analysis.setup": "הגדרות ניתוח",
   "analysis.setup_sub": "הניתוח רץ רק כשאתה לוחץ על נתח, אחרי שסיימת לשחק.",
   "analysis.mode": "מצב משחק",
@@ -803,5 +803,10 @@
   "weekday.3.short": "ה׳",
   "weekday.4.short": "ו׳",
   "weekday.5.short": "ש׳",
-  "weekday.6.short": "א׳"
+  "weekday.6.short": "א׳",
+  "depth.precise": "מדויק (קרבות)",
+  "depth.precise.desc": "מוצא את הקרבות, ואז 4 תמונות בשנייה על כל אחד; הכי מדויק",
+  "job.scan": "מחפש את הקרבות בסרטון…",
+  "report.no_fight": "נסרק במהירות, לא נבדק לעומק",
+  "report.uncertain": "לא בטוח (ל-AI היה ביטחון נמוך; לא נספר ב-XP, בטעויות חוזרות או בתוכנית)"
 }

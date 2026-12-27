@@ -33,6 +33,7 @@ class AnalysisDepth(str, Enum):
     QUICK = "quick"        # sampled frames only, single small request
     STANDARD = "standard"  # compressed low-fps clip
     DETAILED = "detailed"  # longer / higher-quality clip
+    PRECISE = "precise"    # quick scan, then only the fights at a high frame rate
 
     @property
     def i18n_key(self) -> str:

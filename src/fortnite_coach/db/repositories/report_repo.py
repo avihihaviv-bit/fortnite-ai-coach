@@ -29,7 +29,9 @@ def save_report(db: Database, session_id: int, *, model: str, prompt_version: st
     with db.session() as s:
         rep = Report(session_id=session_id, model=model, prompt_version=prompt_version, summary=agg.summary,
                      raw_json=json.dumps({"segments": raw, "not_determinable": agg.not_determinable,
-                                          "dropped_items": agg.dropped}, ensure_ascii=False),
+                                          "dropped_items": agg.dropped,
+                                          "uncertain": [{"t": u.start_s, "skill": u.skill, "text": u.what_happened,
+                                                         "confidence": u.confidence} for u in agg.uncertain]}, ensure_ascii=False),
                      coverage=coverage, stats=agg.stats or {})
         rep.skill_scores = [SkillScore(skill=k.skill, score=k.score, confidence=k.confidence,
                                        evidence_count=k.evidence_count) for k in agg.skills]
@@ -111,6 +113,7 @@ class ReportDetail:
     scores: list[SkillScore] = field(default_factory=list)
     not_determinable: list[str] = field(default_factory=list)
     dropped: int = 0
+    uncertain: list[dict] = field(default_factory=list)  # the AI was not sure: not counted anywhere
 
 
 def report_detail(db: Database, report_id: int) -> ReportDetail | None:
@@ -124,7 +127,7 @@ def report_detail(db: Database, report_id: int) -> ReportDetail | None:
     raw = json.loads(r.raw_json or "{}")
     return ReportDetail(r, r.session.video.path, r.session.video.fingerprint, r.session.game_mode,
                         sorted(r.mistakes, key=lambda m: m.timestamp_s or 0), plays, list(r.skill_scores),
-                        raw.get("not_determinable", []), int(raw.get("dropped_items", 0)))
+                        raw.get("not_determinable", []), int(raw.get("dropped_items", 0)), raw.get("uncertain", []))
 
 
 def latest_report_id(db: Database) -> int | None:

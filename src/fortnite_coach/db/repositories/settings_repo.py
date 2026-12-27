@@ -49,6 +49,11 @@ def _upgrade(s: AppSettings) -> AppSettings:
         if s.limits.max_video_seconds == 300:
             s.limits.max_video_seconds = 600
         s.settings_version = 3
+    if s.settings_version < 4:
+        # 10-minute videos can be larger than the old 100 MB default
+        if s.limits.max_upload_mb == 100:
+            s.limits.max_upload_mb = 400
+        s.settings_version = 4
     return s
 
 

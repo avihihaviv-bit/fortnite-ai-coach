@@ -171,7 +171,7 @@ class AnalysisPage(BasePage):
         self.depth_combo = QComboBox()
         for d in AnalysisDepth:
             self.depth_combo.addItem("", d.value)
-        self.depth_combo.setCurrentIndex(1)
+        self.depth_combo.setCurrentIndex(list(AnalysisDepth).index(AnalysisDepth.PRECISE))
         self.depth_combo.currentIndexChanged.connect(self._render_coverage)
         focus_row = QHBoxLayout()
         self.focus_boxes: dict[str, QCheckBox] = {}
@@ -563,7 +563,7 @@ class AnalysisPage(BasePage):
             language=get_translator().language, start_s=min(self.start_seconds(), max(0.0, m.duration_s - 1)))
         plan = pipeline.plan(self.ctx.db, settings, req)
         covered = sum(x.length_s for x in plan.segments if x.analyzed)
-        est_mb = covered * (2.5 if req.depth.value == "detailed" else 1.5) / 8
+        est_mb = covered * 1.8 / 8
         text = tr("analysis.confirm_text", model=settings.gemini.model, requests=plan.to_send, cached=plan.cached,
                   minutes=fmt_duration(covered), mb=f"{est_mb:.0f}" if plan.proxy_needed else "0",
                   used=usage_tracker.requests_today(self.ctx.db), limit=settings.limits.max_requests_per_day)

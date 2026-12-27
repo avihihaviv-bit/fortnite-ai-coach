@@ -13,7 +13,7 @@ ALLOWED_MODELS: tuple[str, ...] = ("gemini-2.5-flash", "gemini-2.5-flash-lite")
 DEFAULT_MODEL = ALLOWED_MODELS[0]
 
 _EXCLUDE = ("tts", "image", "live", "audio", "embedding", "native", "thinking", "learnlm", "-exp", "computer")
-PROMPT_VERSION = "4"
+PROMPT_VERSION = "5"
 
 
 @dataclass(frozen=True)
@@ -25,8 +25,11 @@ class DepthProfile:
 
 DEPTH_PROFILES: dict[AnalysisDepth, DepthProfile] = {
     AnalysisDepth.QUICK: DepthProfile(proxy_height=720, fps=0.5, low_resolution=True),
-    AnalysisDepth.STANDARD: DepthProfile(proxy_height=720, fps=1.0, low_resolution=True),
-    AnalysisDepth.DETAILED: DepthProfile(proxy_height=1080, fps=2.0, low_resolution=False),
+    # Not low resolution: damage numbers, health and materials must be readable. 720p is enough, because the
+    # model scales every frame down anyway; 1080p only made the upload bigger.
+    AnalysisDepth.STANDARD: DepthProfile(proxy_height=720, fps=1.0, low_resolution=False),
+    AnalysisDepth.DETAILED: DepthProfile(proxy_height=720, fps=2.0, low_resolution=False),
+    AnalysisDepth.PRECISE: DepthProfile(proxy_height=720, fps=4.0, low_resolution=False),
 }
 
 

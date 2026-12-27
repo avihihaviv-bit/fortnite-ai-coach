@@ -82,7 +82,7 @@ class ClipsPage(BasePage):
         self.depth_combo = QComboBox()
         for d in AnalysisDepth:
             self.depth_combo.addItem("", d.value)
-        self.depth_combo.setCurrentIndex(list(AnalysisDepth).index(AnalysisDepth.STANDARD))
+        self.depth_combo.setCurrentIndex(list(AnalysisDepth).index(AnalysisDepth.PRECISE))
         self.analyze_btn = QPushButton(objectName="PrimaryButton")
         self.analyze_btn.clicked.connect(self.start_batch)
         self.cancel_btn = QPushButton(objectName="DangerButton")

@@ -14,12 +14,13 @@ from fortnite_coach.core.errors import OperationCancelledError, VideoError
 from fortnite_coach.video.ffmpeg_tools import LOW_PRIORITY, NO_WINDOW
 
 
-PROXY_FPS = 10  # Gemini samples only 1-2 frames per second; 10 fps keeps motion readable at a fraction of the size
+PROXY_FPS = 10  # Gemini samples only 1-4 frames per second; 10 fps keeps motion readable at a fraction of the size
 
 
 def proxy_path(cache_dir: Path, fingerprint: str, height: int, seconds: float, start_s: float = 0.0) -> Path:
-    start = f"_from{int(start_s)}" if start_s else ""
-    return cache_dir / f"{fingerprint[:16]}_{height}p_{int(seconds)}s{start}_v2.mp4"
+    # milliseconds, so two cuts that differ by less than a second never share a file
+    start = f"_from{round(start_s * 1000)}" if start_s else ""
+    return cache_dir / f"{fingerprint[:16]}_{height}p_{round(seconds * 1000)}ms{start}_v3.mp4"
 
 
 def make_proxy(ffmpeg: str, src: Path, out: Path, *, height: int, max_seconds: float, start_s: float = 0.0,
@@ -31,7 +32,7 @@ def make_proxy(ffmpeg: str, src: Path, out: Path, *, height: int, max_seconds: f
     seek = ["-ss", f"{start_s:.3f}"] if start_s > 0 else []
     args = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", *seek, "-i", str(src), "-t", f"{max_seconds:.3f}",
             "-vf", f"scale=-2:'min({height},ih)'", "-r", str(PROXY_FPS), "-c:v", "libx264", "-preset", "veryfast",
-            "-crf", "30", "-g", str(PROXY_FPS * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "1", "-b:a", "48k",
+            "-crf", "27", "-g", str(PROXY_FPS * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-ac", "1", "-b:a", "48k",
             "-movflags", "+faststart", str(tmp)]
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NO_WINDOW | LOW_PRIORITY)
     waited = 0.0

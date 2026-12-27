@@ -178,6 +178,14 @@ class HistoryPage(BasePage):
             add(card)
             self._cards.append((card, m.timestamp_s or 0))
 
+        if d.uncertain:
+            from html import escape
+
+            un = QLabel(f"<b>{tr('report.uncertain')}</b><br>" + "<br>".join(
+                f"• {fmt_ts(u['t'])} · {tr('skill.' + u['skill'])}: {escape(u['text'])}" for u in d.uncertain))
+            un.setWordWrap(True)
+            add(un)
+
         if d.not_determinable:
             nd = QLabel(f"<b>{tr('report.not_determinable')}</b><br>" + "<br>".join(f"• {x}" for x in d.not_determinable))
             nd.setWordWrap(True)

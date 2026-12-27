@@ -31,6 +31,7 @@ class AggregatedReport:
     xp: list[XpAward] = field(default_factory=list)
     not_determinable: list[str] = field(default_factory=list)
     dropped: int = 0
+    uncertain: list[ParsedItem] = field(default_factory=list)  # low confidence: shown, never counted
     stats: dict = field(default_factory=dict)  # summed counts + "_segments" counted / "_total" analyzed
 
 
@@ -52,6 +53,14 @@ def sum_stats(segments: list[ParsedSegment]) -> dict:
     return out
 
 
+MIN_CONFIDENCE = 0.5
+
+
+def _split_uncertain(items: list[ParsedItem]) -> tuple[list[ParsedItem], list[ParsedItem]]:
+    sure = [i for i in items if i.confidence is None or i.confidence >= MIN_CONFIDENCE]
+    return sure, [i for i in items if i not in sure]
+
+
 def _dedupe(items: list[ParsedItem]) -> list[ParsedItem]:
     seen, out = set(), []
     for it in sorted(items, key=lambda x: x.start_s):
@@ -71,8 +80,9 @@ def aggregate(segments: list[ParsedSegment]) -> AggregatedReport:
         rep.not_determinable += [x for x in s.not_determinable if x not in rep.not_determinable]
         rep.dropped += s.dropped
     rep.stats = sum_stats(segments)
-    rep.mistakes = _dedupe(rep.mistakes)
-    rep.good_plays = _dedupe(rep.good_plays)
+    rep.mistakes, unsure_m = _split_uncertain(_dedupe(rep.mistakes))
+    rep.good_plays, unsure_g = _split_uncertain(_dedupe(rep.good_plays))
+    rep.uncertain = sorted(unsure_m + unsure_g, key=lambda x: x.start_s)
 
     by_skill: dict[str, list] = {}
     for s in segments:
