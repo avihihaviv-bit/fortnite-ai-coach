@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 from fortnite_coach.coaching.exercises_catalog import BY_ID, WARMUP_ID, templates_for_mistake, templates_for_skill
 from fortnite_coach.db.repositories import report_repo, stats_repo
+from fortnite_coach.db.repositories.current import video_count
 
 KEY = "weekly_plan"
 SEV = {"high": 3, "medium": 2, "low": 1}
@@ -105,7 +106,7 @@ def build_week(db, days_per_week: int, minutes_per_day: int, weekdays: list[int]
     minutes = max(15, min(240, int(minutes_per_day)))
     items = focus_items(db, goal, notes)
     days = training_days(days_per_week, weekdays, week_start)
-    videos = len(report_repo.list_reports(db, 1000))
+    videos = video_count(db)
     plan_days = []
     for i, wd in enumerate(days):
         if len(items) == 1 or i % 2 == 0:

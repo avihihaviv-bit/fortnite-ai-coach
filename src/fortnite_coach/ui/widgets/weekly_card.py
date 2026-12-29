@@ -101,9 +101,9 @@ class WeeklyCard(Card):
             win.navigate("clips")
 
     def _render_status(self) -> None:
-        from fortnite_coach.db.repositories import report_repo
+        from fortnite_coach.db.repositories.current import video_count
 
-        n = len(report_repo.list_reports(self.ctx.db, 1000))
+        n = video_count(self.ctx.db)
         w = self.ctx.settings().weekly
         chosen = [cb for cb in self.day_boxes if cb.isChecked()]
         lines = [tr("weekly.based_on", n=n)]

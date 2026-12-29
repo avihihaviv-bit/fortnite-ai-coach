@@ -33,10 +33,14 @@ class MemoryKeyring(KeyringBackend):
 
 
 @pytest.fixture(autouse=True)
-def isolated_home(tmp_path, monkeypatch):
+def isolated_home(tmp_path, tmp_path_factory, monkeypatch):
     """Every test gets its own empty data directory."""
     home = tmp_path / "coach_home"
     monkeypatch.setenv("FORTNITE_COACH_HOME", str(home))
+    # recordings go to ~/Videos: never the real one, never shared between tests
+    user = tmp_path_factory.mktemp("user_home")
+    monkeypatch.setenv("HOME", str(user))
+    monkeypatch.setenv("USERPROFILE", str(user))
     return home
 
 

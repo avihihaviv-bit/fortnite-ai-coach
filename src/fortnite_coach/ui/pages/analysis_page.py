@@ -564,7 +564,7 @@ class AnalysisPage(BasePage):
         plan = pipeline.plan(self.ctx.db, settings, req)
         covered = sum(x.length_s for x in plan.segments if x.analyzed)
         est_mb = covered * 1.8 / 8
-        text = tr("analysis.confirm_text", model=settings.gemini.model, requests=plan.to_send, cached=plan.cached,
+        text = tr("analysis.confirm_text", model=settings.gemini.model, requests=tr("analysis.up_to", n=plan.to_send) if plan.minimum else plan.to_send, cached=plan.cached,
                   minutes=fmt_duration(covered), mb=f"{est_mb:.0f}" if plan.proxy_needed else "0",
                   used=usage_tracker.requests_today(self.ctx.db), limit=settings.limits.max_requests_per_day)
         if not auto and not self.confirm(tr("analysis.confirm_title"), text):

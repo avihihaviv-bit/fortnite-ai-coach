@@ -16,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from fortnite_coach.db.engine import Database
+from fortnite_coach.db.repositories.current import current_reports
 from fortnite_coach.db.models import ExerciseCompletion, Mistake, Report, Session, SkillScore, XpEvent
 
 RESOLVED_AFTER = 3          # a mistake is "resolved" after this many later comparable sessions without it
@@ -52,8 +53,11 @@ def timeline(db: Database) -> list[SessionPoint]:
                                                      selectinload(Report.mistakes))
                               .order_by(Report.created_at, Report.id)))
         xp = dict(s.execute(select(XpEvent.report_id, func.sum(XpEvent.amount)).group_by(XpEvent.report_id)).all())
+    current = current_reports(db)  # re-analyzing an old video is not progress
     out = []
     for r in reps:
+        if r.id not in current:
+            continue
         scores = {sc.skill: sc.score for sc in r.skill_scores if sc.score is not None and sc.evidence_count > 0}
         overall = round(sum(scores.values()) / len(scores), 1) if len(scores) >= MIN_SKILLS_FOR_OVERALL else None
         out.append(SessionPoint(r.id, _aware(r.created_at), r.session.game_mode, round(_analyzed_minutes(r.coverage), 2),
@@ -124,6 +128,8 @@ def mistake_statuses(db: Database) -> list[MistakeStatus]:
         rows = s.execute(select(Mistake.code, Mistake.skill, Mistake.report_id).where(Mistake.code != "OTHER")).all()
     by_code: dict[tuple[str, str], list[int]] = defaultdict(list)
     for code, skill, rid in rows:
+        if rid not in order:
+            continue
         by_code[(code, skill)].append(rid)
     out = []
     for (code, skill), rids in by_code.items():

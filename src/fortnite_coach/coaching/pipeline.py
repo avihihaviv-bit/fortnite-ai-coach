@@ -25,7 +25,8 @@ from fortnite_coach.ai.gemini_service import GeminiService, UploadedFile
 from fortnite_coach.ai.schemas import SegmentResult
 from fortnite_coach.coaching.aggregate import aggregate
 from fortnite_coach.coaching.fight_windows import (
-    MAX_WINDOWS, SCAN_SYSTEM, SHORT_VIDEO_S, ScanResult, build_windows, gaps, scan_prompt,
+    MAX_WINDOWS, SCAN_SYSTEM, SHORT_VIDEO_S, ScanResult, build_windows, gaps, parse_scan,
+    scan_prompt,
 )
 from fortnite_coach.coaching.levels import level_from_xp
 from fortnite_coach.coaching.prompt_builder import segment_prompt, system_instruction
@@ -70,6 +71,7 @@ class AnalysisPlan:
     to_send: int            # requests that will actually be sent (not cached)
     cached: int
     proxy_needed: bool
+    minimum: int | None = None  # set when to_send is only an upper bound: the least that makes sense to start with
 
 
 @dataclass
@@ -98,7 +100,8 @@ def _scan_key(req: AnalysisRequest, covered_s: float, model: str) -> str:
     return _cache_key(req, Segment(-1, 0.0, covered_s, True), model + ":scan")
 
 
-def _cached_windows(db: Database, req: AnalysisRequest, covered_s: float, model: str) -> list[Segment] | None:
+def _cached_windows(db: Database, req: AnalysisRequest, covered_s: float, model: str,
+                    limit: int = MAX_WINDOWS) -> list[Segment] | None:
     """Windows of the 'precise' depth when they are already known without a request, else None."""
     if covered_s <= SHORT_VIDEO_S:
         return [Segment(0, 0.0, covered_s, True)]
@@ -106,7 +109,7 @@ def _cached_windows(db: Database, req: AnalysisRequest, covered_s: float, model:
     if text is None:
         return None
     try:
-        return build_windows(ScanResult.model_validate_json(text).moments, covered_s)
+        return build_windows(parse_scan(text), covered_s, limit)
     except ValueError:
         return None
 
@@ -118,7 +121,7 @@ def plan(db: Database, settings: AppSettings, req: AnalysisRequest) -> AnalysisP
     if req.depth is AnalysisDepth.PRECISE and analyzed:
         windows = _cached_windows(db, req, analyzed[-1].end_s, settings.gemini.model)
         if windows is None:  # not scanned yet: the scan + at most MAX_WINDOWS fights
-            return AnalysisPlan(segs, 1 + MAX_WINDOWS, 0, proxy_needed=True)
+            return AnalysisPlan(segs, 1 + MAX_WINDOWS, 0, proxy_needed=True, minimum=2)
         analyzed = windows or analyzed
     cached = sum(1 for s in analyzed if request_cache.get(db, _cache_key(req, s, settings.gemini.model)))
     to_send = len(analyzed) - cached
@@ -205,7 +208,7 @@ def _find_windows(db: Database, service: GeminiService, settings: AppSettings, r
                                        ScanResult, cancel, whole_video=True)
         usage_tracker.record(db, model=model, kind="analysis", success=True, prompt_tokens=res.prompt_tokens,
                              output_tokens=res.output_tokens)
-        windows = build_windows(ScanResult.model_validate_json(res.text).moments, covered_s)
+        windows = build_windows(parse_scan(res.text), covered_s)
     except (GeminiError, ValueError) as e:
         # the regular path reports the real reason (or switches provider) if Gemini is really unavailable
         log.warning("Fight scan failed, analyzing the whole video instead: %s", str(e)[:200])
@@ -237,7 +240,7 @@ def run_analysis(
         if existing is not None:  # identical analysis already in history: show it, send nothing
             return AnalysisOutcome(session_id=0, report_id=existing, analyzed_segments=0, failed_segments=0,
                                    reused_report=True)
-    usage_tracker.check_budget(db, settings.limits, p.to_send + (1 if p.proxy_needed else 0))
+    usage_tracker.check_budget(db, settings.limits, (p.minimum or p.to_send) + (1 if p.proxy_needed else 0))
 
     def _gemini_has_key() -> bool:
         try:
@@ -341,6 +344,10 @@ def run_analysis(
             covered_s = analyzed_segs[-1].end_s
             windows = None if gemini_down else _find_windows(db, service, settings, req, uploaded, covered_s, model,
                                                              progress, cancel)
+            left = settings.limits.max_requests_per_day - usage_tracker.requests_today(db)
+            if windows and p.minimum and 0 < left < len(windows):
+                # today's limit does not cover every fight: take the most intense ones it does cover
+                windows = _cached_windows(db, req, covered_s, model, limit=left)
             if windows:
                 seg_list, analyzed_segs, windowed, whole = windows, windows, True, False
             else:  # nothing found (or Gemini is not available): the whole video at the standard frame rate

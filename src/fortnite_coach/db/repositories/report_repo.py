@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 from fortnite_coach.coaching.aggregate import AggregatedReport
 from fortnite_coach.coaching.levels import LevelInfo, level_from_xp
 from fortnite_coach.db.engine import Database
+from fortnite_coach.db.repositories.current import current_reports
 from fortnite_coach.db.models import Mistake, Report, Session, SessionStatus, SkillScore, Video, XpEvent
 
 
@@ -150,10 +151,11 @@ class Finding:
 
 
 def findings_for_skill(db: Database, skill: str, limit: int = 12) -> list[Finding]:
+    ids = list(current_reports(db))
     with db.session() as s:
         ms = s.execute(select(Mistake, Video.path, Report.id).join(Report, Mistake.report_id == Report.id)
                        .join(Session, Report.session_id == Session.id).join(Video, Session.video_id == Video.id)
-                       .where(Mistake.skill == skill).order_by(Report.created_at.desc(), Mistake.timestamp_s)
+                       .where(Mistake.skill == skill, Report.id.in_(ids)).order_by(Report.created_at.desc(), Mistake.timestamp_s)
                        .limit(limit)).all()
         gs = s.execute(select(XpEvent, Video.path, Report.id).join(Report, XpEvent.report_id == Report.id)
                        .join(Session, Report.session_id == Session.id).join(Video, Session.video_id == Video.id)
@@ -190,15 +192,18 @@ _SEV = {"high": 3, "medium": 2, "low": 1}
 
 def struggles(db: Database, limit: int = 5) -> list[Struggle]:
     """What the player struggles with most: repeated first, then severity, then recency. Evidence-based only."""
+    current = current_reports(db)
     with db.session() as s:
         rows = s.execute(select(Mistake.code, Mistake.skill, Mistake.report_id, Mistake.severity, Mistake.search_query,
                                 Mistake.what_happened).order_by(Mistake.id.asc())).all()
     groups: dict[str, dict] = {}
     for code, skill, rid, sev, q, what in rows:
+        if rid not in current:
+            continue
         key = code if code != "OTHER" else f"OTHER:{(q or what)[:40].lower()}"
         g = groups.setdefault(key, {"code": code, "skill": skill, "reports": set(), "total": 0, "query": "",
                                     "example": "", "sev": 0, "last": 0})
-        g["reports"].add(rid)
+        g["reports"].add(current[rid])  # videos, not analyses
         g["total"] += 1
         g["sev"] = max(g["sev"], _SEV.get(sev, 2))
         g["last"] = rid
@@ -220,11 +225,15 @@ def latest_search_queries(db: Database) -> dict[str, str]:
 
 
 def repeated_mistakes(db: Database, min_sessions: int = 2) -> list[RepeatedMistake]:
+    """Mistakes seen in at least `min_sessions` different videos."""
+    current = current_reports(db)
     with db.session() as s:
-        rows = s.execute(select(Mistake.code, Mistake.skill, func.count(func.distinct(Mistake.report_id)),
-                                func.count(Mistake.id))
-                         .where(Mistake.code != "OTHER").group_by(Mistake.code, Mistake.skill)).all()
-    out = [RepeatedMistake(c, sk, int(n), int(t)) for c, sk, n, t in rows if n >= min_sessions]
+        rows = s.execute(select(Mistake.code, Mistake.skill, Mistake.report_id).where(Mistake.code != "OTHER")).all()
+    videos: dict[tuple[str, str], list[int]] = {}
+    for code, skill, rid in rows:
+        if rid in current:
+            videos.setdefault((code, skill), []).append(current[rid])
+    out = [RepeatedMistake(c, sk, len(set(v)), len(v)) for (c, sk), v in videos.items() if len(set(v)) >= min_sessions]
     return sorted(out, key=lambda r: (-r.sessions, -r.total))
 
 

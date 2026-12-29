@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from fortnite_coach.db.engine import Database
+from fortnite_coach.db.repositories.current import current_reports
 from fortnite_coach.db.models import Exercise, ExerciseCompletion, Mistake, Report, TrainingPlan
 
 
@@ -64,12 +65,13 @@ class TrainingEffect:
 def training_effects(db: Database) -> list[TrainingEffect]:
     """Measured, not guessed: needs analyzed sessions both before AND after the training started."""
     out: list[TrainingEffect] = []
+    current = current_reports(db)
     with db.session() as s:
         rows = s.execute(select(Exercise.template_id, Exercise.source_mistake_codes,
                                 func.min(ExerciseCompletion.completed_at), func.count(ExerciseCompletion.id))
                          .join(ExerciseCompletion, ExerciseCompletion.exercise_id == Exercise.id)
                          .group_by(Exercise.id)).all()
-        reports = list(s.execute(select(Report.id, Report.created_at)).all())
+        reports = [r for r in s.execute(select(Report.id, Report.created_at)).all() if r[0] in current]
         for template_id, codes, first, n in rows:
             if not codes or not template_id:
                 continue

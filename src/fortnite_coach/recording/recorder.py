@@ -43,7 +43,13 @@ def default_output_dir() -> Path:
 
 def new_output_path(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
-    return folder / f"fortnite_{datetime.now():%Y-%m-%d_%H-%M-%S}.mp4"
+    stem = f"fortnite_{datetime.now():%Y-%m-%d_%H-%M-%S}"
+    name, n = stem, 1
+    # stop + start within one second must never write over the previous recording (or its parts)
+    while any(folder.glob(f"{name}.*")) or any(folder.glob(f"{name}_part*")) or any(folder.glob(f"{name}_joined*")):
+        n += 1
+        name = f"{stem}-{n}"
+    return folder / f"{name}.mp4"
 
 
 PlanFactory = Callable[[int], RecordingPlan]

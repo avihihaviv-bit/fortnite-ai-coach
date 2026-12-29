@@ -20,6 +20,7 @@ class Prepared:
     path: str
     request: pipeline.AnalysisRequest | None = None
     to_send: int = 0
+    upper_bound: bool = False  # to_send is a maximum (the number of fights is not known yet)
     cached: int = 0
     error: str | None = None  # i18n key when the file could not be read
 
@@ -61,7 +62,7 @@ def prepare(db, paths, settings, clip_paths: list[str], mode: GameMode, depth: A
         req = pipeline.AnalysisRequest(video_id=vid, video_path=m.path, fingerprint=v.fingerprint,
                                        duration_s=m.duration_s, mode=mode, depth=depth, focus=[], language=language)
         p = pipeline.plan(db, settings, req)
-        out.append(Prepared(path, req, p.to_send, p.cached))
+        out.append(Prepared(path, req, p.to_send, p.minimum is not None, p.cached))
     return out
 
 

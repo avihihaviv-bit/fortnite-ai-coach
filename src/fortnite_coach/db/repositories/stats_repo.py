@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import func, select
 
 from fortnite_coach.db.engine import Database
+from fortnite_coach.db.repositories.current import current_reports
 from fortnite_coach.db.models import Report, Session, SessionStatus, SkillScore
 
 MIN_SKILLS_FOR_OVERALL = 3
@@ -35,13 +36,16 @@ class DashboardStats:
 
 
 def dashboard_stats(db: Database) -> DashboardStats:
+    ids = list(current_reports(db))  # a re-analyzed video counts once
     with db.session() as s:
         analyzed = s.scalar(
-            select(func.count(Session.id)).join(Report).where(Session.status == SessionStatus.COMPLETED)
+            select(func.count(Session.id)).join(Report).where(Session.status == SessionStatus.COMPLETED,
+                                                                Report.id.in_(ids))
         ) or 0
         rows = s.execute(
             select(SkillScore.skill, func.avg(SkillScore.score), func.count(SkillScore.id))
-            .where(SkillScore.score.is_not(None), SkillScore.evidence_count > 0)
+            .where(SkillScore.score.is_not(None), SkillScore.evidence_count > 0,
+                   SkillScore.report_id.in_(ids))
             .group_by(SkillScore.skill)
         ).all()
     stats = DashboardStats(analyzed_sessions=analyzed)

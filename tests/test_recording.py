@@ -231,3 +231,22 @@ def test_start_before_hardware_check_runs_the_check_first(qtbot, tmp_path, monke
     assert orig_start() is False and waiting and rc.start_after_detect
     qtbot.waitUntil(lambda: bool(started), timeout=10000)
     assert started == ["CAPS"] and not rc.start_after_detect
+
+
+def test_two_recordings_in_the_same_second_get_different_files(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    from fortnite_coach.recording import recorder
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 2, 3, 4, 5)
+
+    monkeypatch.setattr(recorder, "datetime", Fixed)
+    first = recorder.new_output_path(tmp_path)
+    (tmp_path / f"{first.stem}_part1.mp4").write_bytes(b"x")
+    second = recorder.new_output_path(tmp_path)
+    second.write_bytes(b"x")
+    third = recorder.new_output_path(tmp_path)
+    assert len({first, second, third}) == 3

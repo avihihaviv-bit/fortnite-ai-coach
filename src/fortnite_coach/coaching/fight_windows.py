@@ -22,11 +22,19 @@ class MomentOut(BaseModel):
     start: str = Field(description="MM:SS where the action starts")
     end: str = Field(description="MM:SS where it ends")
     kind: str = Field(description="fight, box_fight, retake, build_battle, edit_play, rotation or other")
-    intensity: int = Field(description="1-5: how much there is to learn about the player's skill")
+    intensity: int = Field(default=3, description="1-5: how much there is to learn about the player's skill")
 
 
 class ScanResult(BaseModel):
     moments: list[MomentOut] = Field(default_factory=list)
+
+
+def parse_scan(text: str) -> list[MomentOut]:
+    """Accepts plain JSON and JSON inside a ``` block. ValueError when there is no usable answer."""
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b < a:
+        raise ValueError("no JSON in the scan answer")
+    return ScanResult.model_validate_json(text[a:b + 1]).moments
 
 
 SCAN_SYSTEM = (
@@ -42,7 +50,7 @@ def scan_prompt(length_s: float) -> str:
             "of the video. Return JSON matching the schema.")
 
 
-def build_windows(moments: list[MomentOut], covered_s: float) -> list[Segment]:
+def build_windows(moments: list[MomentOut], covered_s: float, limit: int = MAX_WINDOWS) -> list[Segment]:
     """Best action moments -> padded, merged, non-overlapping windows in time order."""
     spans: list[tuple[float, float, int]] = []
     for m in moments:
@@ -66,7 +74,7 @@ def build_windows(moments: list[MomentOut], covered_s: float) -> list[Segment]:
         n = max(1, int(-(-(b - a) // MAX_WINDOW_S)))
         step = (b - a) / n
         pieces += [(a + i * step, a + (i + 1) * step, w) for i in range(n)]
-    best = sorted(pieces, key=lambda p: (-p[2], -(p[1] - p[0]), p[0]))[:MAX_WINDOWS]
+    best = sorted(pieces, key=lambda p: (-p[2], -(p[1] - p[0]), p[0]))[:max(0, min(limit, MAX_WINDOWS))]
     return [Segment(i, round(a, 3), round(b, 3), True) for i, (a, b, _w) in enumerate(sorted(best))]
 
 

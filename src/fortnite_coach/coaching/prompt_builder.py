@@ -71,6 +71,7 @@ def system_instruction(mode: GameMode, focus: list[str], language: str, knowledg
         "- confidence: 0.9+ = clearly visible; 0.6-0.8 = visible but partly unclear; below 0.5 = a guess.",
         "- CHECK every item again before answering: is it really at that timestamp, is it the recorded player, and",
         "  does the code match what happened? Remove it if not. A few correct findings beat many doubtful ones.",
+        "- Give times only in the start/end fields. Never write a clock time inside a text field.",
         "- One event = one finding. Do not report the same moment under several codes.",
         "",
         "SCORE SCALE (use the same scale for every video):",

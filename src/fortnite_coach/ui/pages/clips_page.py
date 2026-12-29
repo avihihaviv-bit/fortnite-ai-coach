@@ -259,7 +259,8 @@ class ClipsPage(BasePage):
         ok = [p for p in items if p.request is not None]
         bad = len(items) - len(ok)
         to_send = sum(p.to_send for p in ok)
-        text = tr("clips.confirm", clips=len(ok), requests=to_send, cached=sum(p.cached for p in ok),
+        text = tr("clips.confirm", clips=len(ok),
+                  requests=tr("analysis.up_to", n=to_send) if any(p.upper_bound for p in ok) else to_send, cached=sum(p.cached for p in ok),
                   model=settings.gemini.model, used=usage_tracker.requests_today(self.ctx.db),
                   limit=settings.limits.max_requests_per_day)
         if bad:

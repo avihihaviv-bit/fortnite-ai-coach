@@ -156,6 +156,7 @@ class MainWindow(QMainWindow):
         self.navigate("dashboard")
         from fortnite_coach import updater
 
+        self._safe("old analysis copies", lambda: data_repo.prune_clips(self.paths.clips_dir))
         self._safe("update cleanup", lambda: updater.cleanup(self.paths.cache_dir / "updates"))
         if self.settings.check_updates and updater.can_self_update():
             from PySide6.QtCore import QTimer

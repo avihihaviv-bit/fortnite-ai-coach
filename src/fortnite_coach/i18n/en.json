@@ -808,5 +808,6 @@
   "depth.precise.desc": "finds the fights, then 4 frames/s on each; best accuracy",
   "job.scan": "Finding the fights in the video…",
   "report.no_fight": "scanned quickly, not reviewed in detail",
-  "report.uncertain": "Not sure (the AI had low confidence; not counted in XP, repeated mistakes or your plan)"
+  "report.uncertain": "Not sure (the AI had low confidence; not counted in XP, repeated mistakes or your plan)",
+  "analysis.up_to": "up to {n}"
 }
