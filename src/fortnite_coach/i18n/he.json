@@ -809,5 +809,7 @@
   "job.scan": "מחפש את הקרבות בסרטון…",
   "report.no_fight": "נסרק במהירות, לא נבדק לעומק",
   "report.uncertain": "לא בטוח (ל-AI היה ביטחון נמוך; לא נספר ב-XP, בטעויות חוזרות או בתוכנית)",
-  "analysis.up_to": "עד {n}"
+  "analysis.up_to": "עד {n}",
+  "weekly.last_week": "בשבוע שעבר: {done} מתוך {total} ימים.",
+  "analysis.precise_range": "סורק {start}–{end} מתוך {total}, מוצא את הקרבות, ובודק לעומק עד {n} מהם."
 }

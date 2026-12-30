@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fortnite_coach.coaching.exercises_catalog import BY_ID, WARMUP_ID, templates_for_mistake, templates_for_skill
 from fortnite_coach.db.repositories import report_repo, stats_repo
@@ -136,9 +136,49 @@ def build_week(db, days_per_week: int, minutes_per_day: int, weekdays: list[int]
         elif last and len(days) > 1:
             blocks.append({"kind": "review_note", "minutes": 0})
         plan_days.append({"weekday": wd, "minutes": sum(b["minutes"] for b in blocks), "blocks": blocks, "done": False})
-    return {"created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "videos": videos,
+    return {"created": datetime.now(timezone.utc).isoformat(timespec="seconds"), "videos": videos, "week_start": week_start,
             "prefs": {"days": days_per_week, "minutes": minutes, "weekdays": weekdays or [], "goal": goal},
             "focus": [{"skill": f.skill, "code": f.code, "reason": f.reason} for f in items], "days": plan_days}
+
+
+# ---- weeks -----------------------------------------------------------------------------------------------------
+def week_of(day: date, week_start: int) -> str:
+    """ISO date of the first day of the week `day` is in."""
+    return (day - timedelta(days=(day.weekday() - week_start) % 7)).isoformat()
+
+
+def current(db, today: date | None = None) -> dict | None:
+    """The saved plan for THIS week: when a new week starts, the ticks are cleared and last week is remembered."""
+    plan = load(db)
+    if not plan:
+        return None
+    today = today or date.today()
+    start = plan.get("week_start", 6)
+    if "week" not in plan:  # saved by an older version
+        plan["week_start"], plan["week"] = start, week_of(datetime.fromisoformat(plan["created"]).astimezone().date(), start)
+        save(db, plan)
+    now = week_of(today, start)
+    if now > plan["week"]:
+        plan["last_week"] = {"week": plan["week"], "done": sum(1 for d in plan["days"] if d.get("done")),
+                             "total": len(plan["days"])}
+        for d in plan["days"]:
+            d["done"] = False
+        plan["week"] = now
+        save(db, plan)
+    return plan
+
+
+def replace(db, plan: dict, today: date | None = None) -> None:
+    """Save a rebuilt plan; days already done this week stay done."""
+    old = current(db, today)
+    plan["week"] = week_of(today or date.today(), plan["week_start"])
+    if old:
+        if old.get("last_week"):
+            plan["last_week"] = old["last_week"]
+        done = {d["weekday"] for d in old["days"] if d.get("done")}
+        for d in plan["days"]:
+            d["done"] = d["weekday"] in done
+    save(db, plan)
 
 
 # ---- storage (one settings row; no personal data beyond the goal text the player typed) ---------------------

@@ -10,13 +10,33 @@ Parts are deleted only after the joined file has been verified with ffprobe.
 
 from __future__ import annotations
 
+import re
 import subprocess
+import time
 from collections import Counter
 from pathlib import Path
 
 from fortnite_coach.core.errors import VideoError
 from fortnite_coach.video.ffmpeg_tools import find_ffmpeg, find_ffprobe, run
 from fortnite_coach.video.metadata import VideoMetadata, probe
+
+
+_PART = re.compile(r"_part(\d+)$")
+
+
+def unjoined_recording(folder: Path, max_age_s: float = 2 * 86400) -> list[Path]:
+    """Parts of the newest recording that was never loaded (e.g. the app was closed right after it)."""
+    groups: dict[str, list[Path]] = {}
+    if folder.is_dir():
+        for p in folder.glob("fortnite_*_part*.mp4"):
+            if _PART.search(p.stem) and p.stat().st_size > 0:
+                groups.setdefault(p.stem.rsplit("_part", 1)[0], []).append(p)
+    if not groups:
+        return []
+    parts = max(groups.values(), key=lambda g: max(p.stat().st_mtime for p in g))
+    if time.time() - max(p.stat().st_mtime for p in parts) > max_age_s:
+        return []
+    return sorted(parts, key=lambda p: int(_PART.search(p.stem).group(1)))
 
 
 def final_name(parts: list[Path]) -> Path:
@@ -36,6 +56,8 @@ def merge_parts(parts: list[str | Path], *, ffmpeg: str | None = None, ffprobe: 
     paths = [Path(p) for p in parts if Path(p).is_file()]
     if not paths:
         raise VideoError("no parts", i18n_key="video.err_missing")
+    if len(paths) == 1 and not _PART.search(paths[0].stem):
+        return paths[0]  # already joined (loaded before): keep its name
     ffmpeg, ffprobe = find_ffmpeg(ffmpeg), find_ffprobe(ffprobe)
     metas = []
     for p in paths:  # skip a damaged last part instead of failing the whole recording

@@ -92,7 +92,7 @@ class WeeklyCard(Card):
         w = s.weekly
         plan = weekly_plan.build_week(self.ctx.db, w.days_per_week, w.minutes_per_day, w.weekdays, w.goal,
                                       s.player_struggles, self._week_start())
-        weekly_plan.save(self.ctx.db, plan)
+        weekly_plan.replace(self.ctx.db, plan)
         self.render()
 
     def _more_videos(self) -> None:
@@ -196,13 +196,15 @@ class WeeklyCard(Card):
                 w.hide()  # gone at once (deleteLater alone leaves it drawn until the next event loop pass)
                 w.setParent(None)
                 w.deleteLater()
-        plan = weekly_plan.load(self.ctx.db)
+        plan = weekly_plan.current(self.ctx.db)
         if not plan:
             self.week_layout.addWidget(QLabel(tr("weekly.none")))
             return
         done = sum(1 for d in plan["days"] if d.get("done"))
         head = QLabel(tr("weekly.header", date=plan["created"][:10], n=plan.get("videos", 0), done=done,
-                         total=len(plan["days"])), objectName="StatHint")
+                         total=len(plan["days"]))
+                      + (" " + tr("weekly.last_week", done=plan["last_week"]["done"], total=plan["last_week"]["total"])
+                         if plan.get("last_week") else ""), objectName="StatHint")
         head.setWordWrap(True)
         self.week_layout.addWidget(head)
         for i, day in enumerate(plan["days"]):

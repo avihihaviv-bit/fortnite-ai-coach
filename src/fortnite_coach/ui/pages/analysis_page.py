@@ -318,6 +318,7 @@ class AnalysisPage(BasePage):
 
         parts = self._last_recording or []
         if self.loading or not parts:
+            self.auto_analyze_next = False  # never let it apply to a video the player opens later
             return
         self.loading, self.error_key = True, None
         self.import_status.setText(tr("rec.preparing"))
@@ -331,6 +332,7 @@ class AnalysisPage(BasePage):
 
         def failed(err):
             self.loading = False
+            self.auto_analyze_next = False
             self.error_key = getattr(err, "i18n_key", "video.err_merge")
             self._render_import()
 
@@ -453,6 +455,10 @@ class AnalysisPage(BasePage):
     auto_analyze_next = False  # set when a finished recording should be analyzed as soon as it is loaded
 
     def _import_done(self, video: ImportedVideo) -> None:
+        if self.current is None or self.current.fingerprint != video.fingerprint:
+            self.start_spin.blockSignals(True)
+            self.start_spin.setValue(0)  # "start at" belongs to the previous video
+            self.start_spin.blockSignals(False)
         self.loading, self.current = False, video
         m = video.meta
         session_repo.upsert_video(self.ctx.db, session_repo.VideoInfo(
@@ -471,6 +477,7 @@ class AnalysisPage(BasePage):
 
     def _import_failed(self, err: Exception) -> None:
         self.loading = False
+        self.auto_analyze_next = False
         self.error_key = err.i18n_key if isinstance(err, CoachError) else "video.err_unreadable"
         self._render_import()
 
@@ -654,7 +661,7 @@ class AnalysisPage(BasePage):
         s = self.ctx.settings()
         total = self.current.meta.duration_s
         self.start_spin.blockSignals(True)
-        self.start_spin.setRange(0, max(0, int(total // 60)))
+        self.start_spin.setRange(0, max(0, int((total - 30) // 60)))  # at least 30 s left to analyze
         self.start_spin.blockSignals(False)
         start = min(self.start_seconds(), max(0.0, total - 1))
         segs = plan_segments(total - start, s.video.segment_seconds, s.limits.max_video_seconds)
@@ -664,6 +671,11 @@ class AnalysisPage(BasePage):
                   analyzed=fmt_duration(done), total=fmt_duration(total), n=sum(x.analyzed for x in segs))
         if analyzed_end < total - 0.5:
             text += "\n" + tr("analysis.not_covered", start=fmt_duration(analyzed_end), end=fmt_duration(total))
+        from fortnite_coach.coaching.fight_windows import MAX_WINDOWS, SHORT_VIDEO_S
+
+        if self.selected_depth() is AnalysisDepth.PRECISE and done > SHORT_VIDEO_S:
+            text = tr("analysis.precise_range", start=fmt_duration(start), end=fmt_duration(analyzed_end),
+                      total=fmt_duration(total), n=MAX_WINDOWS) + (text[text.index("\n"):] if "\n" in text else "")
         if start > 0:
             text += "\n" + tr("analysis.skipped_start", end=fmt_duration(start))
         self.coverage_label.setText(text)

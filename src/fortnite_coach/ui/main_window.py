@@ -156,6 +156,7 @@ class MainWindow(QMainWindow):
         self.navigate("dashboard")
         from fortnite_coach import updater
 
+        self._safe("unjoined recording", self._offer_unjoined_recording)
         self._safe("old analysis copies", lambda: data_repo.prune_clips(self.paths.clips_dir))
         self._safe("update cleanup", lambda: updater.cleanup(self.paths.cache_dir / "updates"))
         if self.settings.check_updates and updater.can_self_update():
@@ -366,6 +367,20 @@ class MainWindow(QMainWindow):
 
         # after the page stored the parts: join them and load the video, ready to analyze
         QTimer.singleShot(0, self, self.pages["gameplay"].load_last_recording)
+
+    def _offer_unjoined_recording(self) -> None:
+        """The app was closed before the last recording was loaded: offer it again ("Load this recording")."""
+        from pathlib import Path
+
+        from fortnite_coach.recording.merge import unjoined_recording
+        from fortnite_coach.recording.recorder import default_output_dir
+
+        folder = self.settings.recording.output_dir
+        parts = unjoined_recording(Path(folder) if folder else default_output_dir())
+        if parts:
+            page = self.pages["gameplay"]
+            page._last_recording = [str(p) for p in parts]
+            page._render_recording()
 
     def _on_recording_failed_flash(self, msg: str) -> None:
         reason = tr(msg) if "." in msg and " " not in msg else msg[-120:]

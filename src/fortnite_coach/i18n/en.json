@@ -809,5 +809,7 @@
   "job.scan": "Finding the fights in the video…",
   "report.no_fight": "scanned quickly, not reviewed in detail",
   "report.uncertain": "Not sure (the AI had low confidence; not counted in XP, repeated mistakes or your plan)",
-  "analysis.up_to": "up to {n}"
+  "analysis.up_to": "up to {n}",
+  "weekly.last_week": "Last week: {done} of {total} days.",
+  "analysis.precise_range": "Scans {start}–{end} of {total} and finds the fights, then reviews up to {n} of them in detail."
 }
